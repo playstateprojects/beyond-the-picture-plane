@@ -51,6 +51,9 @@ python scripts/filter.py --run runs/v1
 
 # 3. probes + plots (CPU)
 python scripts/probe.py --run runs/v1
+
+# optional: browse the activations (CPU, no model needed; see "Picture Plane Microscope")
+python scripts/explore.py --run runs/v1
 ```
 
 Try it small first: `--n-seeds 4 --conditions hidden_triangle,absent_triangle`. Check the images and the compliance rates before scaling up.
@@ -60,6 +63,40 @@ Try it small first: `--n-seeds 4 --conditions hidden_triangle,absent_triangle`. 
 **Outputs:** `runs/v1/probe_results.csv` and one heatmap per comparison in `runs/v1/plots/` (inside accuracy, outside accuracy, and the difference, by block × step). `filter.py` also prints how often FLUX obeyed "completely hidden" and "no X". That number is a small result in itself.
 
 `python tests/smoke_test.py` runs hooks, filter and probes end to end on fake data with a planted signal, with no GPU needed.
+
+## Picture Plane Microscope
+
+A viewer for looking at one run's activations before deciding what to test. For a chosen seed it puts two prompts side by side: the final images, a shared PCA view, activation norms, and per-token differences between the two. It's for building intuition, not for drawing conclusions.
+
+```bash
+pip install -r requirements-local.txt        # torch, numpy, pillow; no model, no GPU
+python scripts/explore.py --run runs/first-light
+open runs/first-light/microscope/index.html  # or double-click it
+```
+
+`first-light` takes about 15 seconds on a laptop and makes a 10 MB folder. The folder is self-contained: zip it, send it, and it opens from disk in any browser with nothing installed. If a browser blocks local files, run `python -m http.server -d runs/first-light/microscope 8000` and open http://localhost:8000.
+
+For every captured block and step, `explore.py` computes:
+
+- **PCA.** Three components fitted once on every token of every selected sample, so at a given block and step a colour means the same direction in every panel. FLUX has a few tokens with norms 2 to 30 times the rest, and they would take over PC1 on their own. The fit leaves them out by default (`--pca-outlier-factor`, 0 to keep them), but they are still projected and drawn.
+- **Activation magnitude.** Each token's norm.
+- **Differences.** For each pair of conditions with the same seed, per-token L2 and cosine distance and their means. Where both final images have a reliable square, it also gives the mean inside the square divided by the mean outside. Squares come from `scripts/filter.py` if it has been run, otherwise from a colour heuristic that refuses images where the square isn't clear.
+
+Colour scales are fixed across steps and seeds: one per block for norms, and one per condition pair, metric and block for differences. Playing through the steps or switching seeds therefore never rescales the colours. A local scale, flagged in amber, stretches each panel to its own range instead.
+
+The viewer also flags final images where FLUX drew the object it was told to hide. In `first-light` that's all four `hidden_*` images, so any inside-square difference there is explained by visible pixels.
+
+Useful options are `--conditions hidden_triangle,absent_triangle`, `--seeds 0,1` (the default is the first `--max-seeds 8`), `--blocks d09,s18` and `--no-png`.
+
+The output folder holds `index.html`, the viewer, and `manifest.json`, with run info, prompts, masks, scales and every summary number shown. Per-token values for one capture point are in `data/<key>.js` as float32, and `explore.read_chunk()` loads one into numpy. `maps/<key>/*.png` has each map at its shared scale, for notes and slides. Raw activation tensors are never copied.
+
+In the viewer, ←/→ steps through the denoising steps and space plays them. Click any token to see its grid position, PCA values, norms and differences. The URL records the current view, so a link pasted into notes reopens it.
+
+Read it with the caveats it prints next to the numbers. Changing the prompt changes activations everywhere. A difference concentrated in the square doesn't prove hidden geometry. PCA drops low-variance directions that may matter. Two seeds can suggest a question but can't answer it. The square comes from the final image, and the layout may not be settled at early steps.
+
+`python tests/test_explore.py` checks PCA consistency, the paired differences and the export on synthetic data in about two seconds.
+
+To add spatial probes later, give each sample a per-token score array in the data chunks alongside `pca` and `norm`, and draw it the way the viewer draws the norm row.
 
 ## How to read the results
 

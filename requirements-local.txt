@@ -1,0 +1,7 @@
+# Picture Plane Microscope (scripts/explore.py, tests/test_explore.py).
+# CPU only: no model weights, no CUDA. torch >= 2.1 for memory-mapped loading.
+# On Linux the CPU-only torch wheel is far smaller:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+numpy
+pillow
