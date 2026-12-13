@@ -66,8 +66,18 @@ def main():
     todo = [make_sample(c, s)
             for s in range(args.seed_offset, args.seed_offset + args.n_seeds)
             for c in args.conditions.split(",")]
-    todo = [s for s in todo if not (out / "acts" / f"{s.id}.pt").exists()]
-    print(f"{len(todo)} samples to generate")
+    # A sample counts as done only once its meta line is written, which happens
+    # after its image and activations are on disk. A preemption mid-batch then
+    # just means those samples are regenerated (partial files get overwritten).
+    done_ids = set()
+    if (out / "meta.jsonl").exists():
+        for line in open(out / "meta.jsonl"):
+            try:
+                done_ids.add(json.loads(line)["id"])
+            except (json.JSONDecodeError, KeyError):
+                pass  # truncated last line from a kill
+    todo = [s for s in todo if s.id not in done_ids]
+    print(f"{len(done_ids)} already done, {len(todo)} samples to generate")
 
     meta = open(out / "meta.jsonl", "a")
     t0 = time.time()
@@ -91,9 +101,11 @@ def main():
             raise RuntimeError(f"activations not captured: {sorted(missing)[:5]}...")
         for j, s in enumerate(batch):
             images[j].save(out / "images" / f"{s.id}.png")
-            torch.save({k: v[j].clone() for k, v in cap.buf.items()}, out / "acts" / f"{s.id}.pt")
+            tmp = out / "acts" / f"{s.id}.pt.tmp"
+            torch.save({k: v[j].clone() for k, v in cap.buf.items()}, tmp)
+            tmp.replace(out / "acts" / f"{s.id}.pt")   # atomic: never a half-written .pt
             meta.write(json.dumps(asdict(s)) + "\n")
-        meta.flush()
+            meta.flush()
         done = b + len(batch)
         rate = (time.time() - t0) / done
         print(f"{done}/{len(todo)}  {rate:.1f}s/sample  eta {rate * (len(todo) - done) / 60:.0f} min")

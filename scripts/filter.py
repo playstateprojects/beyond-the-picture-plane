@@ -31,7 +31,12 @@ def main():
     reasons = defaultdict(lambda: defaultdict(int))
     with open(run / "meta.jsonl") as f, open(run / "filter.jsonl", "w") as out:
         for line in f:
-            s = json.loads(line)
+            try:
+                s = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # truncated last line after a preemption
+            if not (run / "acts" / f"{s['id']}.pt").exists():
+                continue
             img = np.array(Image.open(run / "images" / f"{s['id']}.png").convert("RGB"))
             if s["condition"] in SQUARE_ONLY_EXPECTED:
                 r = analyse(img, s["object_colour"], grid=grid)
