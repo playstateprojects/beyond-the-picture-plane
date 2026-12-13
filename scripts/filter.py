@@ -14,7 +14,8 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from btpp.compliance import analyse                 # noqa: E402
+from btpp.compliance import analyse, analyse_pinned  # noqa: E402
+from btpp.layout import box_mask, pinned_mask        # noqa: E402
 from btpp.prompts import SQUARE_ONLY_EXPECTED       # noqa: E402
 
 
@@ -38,12 +39,21 @@ def main():
             if not (run / "acts" / f"{s['id']}.pt").exists():
                 continue
             img = np.array(Image.open(run / "images" / f"{s['id']}.png").convert("RGB"))
-            if s["condition"] in SQUARE_ONLY_EXPECTED:
+            if s.get("half_disc"):   # everything meant to show is pinned: check the rest
+                pinned = pinned_mask(s["square_box"], grid, s["half_disc"])
+                r = analyse_pinned(img, pinned, s["object_colour"])
+            elif s["condition"] in SQUARE_ONLY_EXPECTED:
                 r = analyse(img, s["object_colour"], grid=grid)
             else:  # visible_* conditions: we only want the square's location
                 r = analyse(img, None, grid=grid)
                 r["compliant"] = None
             sq = r.pop("square_tokens", None)
+            if s.get("square_box"):   # --pin: the square's tokens are known exactly
+                box = box_mask(s["square_box"], grid)
+                if sq is not None and r["compliant"] and (sq & box).sum() < 0.8 * (sq | box).sum():
+                    # with --pin square, FLUX may draw its own square round the pinned one
+                    r.update(compliant=False, reason="square_not_the_pinned_one")
+                sq = box
             if sq is not None:
                 np.save(run / "masks" / f"{s['id']}.npy", sq)
             out.write(json.dumps({"id": s["id"], "condition": s["condition"], **r}) + "\n")

@@ -34,6 +34,10 @@ So every probe is trained twice, once on tokens inside the square and once on to
 | `exists_circle` | hidden circle vs no circle | Same test for circles | None |
 | `shape_hidden` | hidden circle vs hidden triangle | Which hidden shape? | Yes: the words differ, so expect decoding everywhere. Look at the inside-minus-outside gap. |
 | `word_trace` | no triangle vs square only | Does mentioning a word leave a trace? | This *is* the confound, measured directly |
+| `word_trace_circle` | no circle vs square only | Same, for circles: the control for `exists_circle` | Same |
+| `completion` | half-hidden circle vs semicircle, same pixels | Is the rest of the circle represented behind the square? (Experiment 2) | Yes ("circle" vs "semicircle"), but it should reach hidden and flank tokens alike. Look at hidden minus flank. |
+| `completion_placebo` | hidden circle vs no circle, on the same regions | What the hidden and flank regions' positions give alone | Compare its hidden minus flank with `completion`'s |
+| `wording_control` | semicircle vs half-disc, same pixels | What a prompt difference spreading out from the visible half gives, with nothing implied behind the square | Compare its hidden minus flank with `completion`'s |
 
 The cross-validation splits are grouped by seed. The shuffled control flips labels within each seed pair, so it should sit near 0.5.
 
@@ -64,6 +68,56 @@ Try it small first: `--n-seeds 4 --conditions hidden_triangle,absent_triangle`. 
 
 `python tests/smoke_test.py` runs hooks, filter and probes end to end on fake data with a planted signal, with no GPU needed.
 
+### Pinned pictures (`--pin`)
+
+FLUX doesn't hide things. In `first-light` it drew all four "hidden" objects, and no FLUX model tried on fal hid one, even with prompts about paper covering a sticker. Nano Banana and Ideogram did hide them, but their weights aren't available, so their activations can't be read.
+
+`--pin` takes the picture away from the model. Generation runs through `FluxInpaintPipeline` with `strength=1.0`. After every denoising step, the pinned tokens are reset to a rendered reference picture, noised to the next step's level.
+
+- **`--pin all`** holds every token. FLUX generates nothing: at each step it denoises the same noised picture under whichever prompt it was given. Every condition of a seed sees identical pixels at every step, so any difference in activations comes from the prompt. Use this mode.
+- **`--pin square`** holds only the square (and the half disc, below) and generates the rest from pure noise. In a 4-seed test FLUX treated the pinned square as a sticker. It drew a second, larger square of its own, with the object placed against that one. `filter.py` fails those images (`square_not_the_pinned_one`).
+
+```bash
+python scripts/generate.py --out runs/pinned --n-seeds 200 --pin all
+```
+
+The reference picture is flat colour on the prompt's background. The square's colour comes from the per-seed choices. Its position and size depend only on the seed, are the same for every condition, and line up with the token grid. Sides run from 30% to 50% of the image, and position varies, so "inside the square" isn't always the middle of the image, where objects tend to go. Each meta line records the box as `square_box` (`[row0, col0, row1, col1]` in tokens). `filter.py`, `probe.py` and `explore.py` use it as the exact square mask. `python tests/test_layout.py` checks the layouts and the mask alignment.
+
+What changes:
+
+- **The question narrows.** The model doesn't choose or draw anything, so this asks "given this picture, does the model represent what's behind the square?", not whether it plans an occlusion.
+- **Step 0 sees no picture.** Its input is pure noise everywhere, and the pinned tokens are reset only after each step.
+- **`visible_*` conditions don't run with `--pin all`,** because the pinned picture has no visible object. With `--pin square` they end up beside the square.
+- **The noise differs from unpinned runs** with the same seed, because the pipeline samples the VAE encoding from the same generator first. Compare samples within one run, not across runs.
+
+## Experiment 2: the half-hidden circle
+
+A completely hidden object could be anywhere behind the square, so all you can test is inside vs. outside. A half-hidden circle settles where the hidden half must be, because the visible half fixes the whole circle. Vision science calls this amodal completion: people see a whole circle behind the square.
+
+| Condition | Example prompt | Pinned picture |
+|---|---|---|
+| `half_hidden_circle` | a red circle half hidden behind a blue square | half a disc against one edge of the square |
+| `semicircle` | a red semicircle placed flat against a blue square | identical |
+| `half_disc_beside` | a red half-disc touching a blue square | identical (control: other words, nothing behind the square either) |
+
+Both need `--pin`, and with `--pin all` they see identical pixels everywhere. The circle is centred on one edge of the square, with a radius of 20–30% of the square's side, and at least half a radius of square beside each end of the hidden half. Each meta line records the geometry as `half_disc` (`edge`, `cx`, `cy`, `r`, in pixels).
+
+The `completion` comparison in `probe.py` trains on two regions behind the square:
+
+- **hidden:** tokens at least half inside the implied circle
+- **flank:** square tokens the circle doesn't touch
+
+Position alone can make the two regions differ, so before training they're matched on two distances, in 1-token bins, using the same tokens for both conditions of a seed:
+
+- **Distance from the visible half.** The visible half is represented differently as "half a circle" than as "a semicircle", and that difference leaks to neighbouring tokens.
+- **Distance from the square's nearest edge.** Prompt differences are smaller near the square's edges than deep inside it. Matching on the first distance alone leaves the flank closer to the edges than the hidden half.
+
+If the model completes the circle, hidden beats flank. If the difference only leaks out from the visible half, they tie. `tests/smoke_test.py` checks both cases on fake data.
+
+Matching can't remove one more effect: how *much* visible half is nearby. Tokens opposite the middle of the flat side face the whole half disc, while flank tokens at the same distance face only its thin ends. So anything spreading out from the visible half is strongest in the hidden region. `wording_control` (`semicircle` vs. `half_disc_beside`) measures that directly: the same picture, other words, and nothing behind the square in either. Completion shows up only as a hidden-minus-flank gap in `completion` that `wording_control` doesn't have.
+
+`completion_placebo` applies the same regions to `hidden_circle` vs. `absent_circle` from the same run. Those pictures have no disc, so whatever it shows comes from the regions' positions. Read `completion` against it. On 133 seeds, matching on visible-half distance alone gave the placebo hidden/flank difference ratios of 1.2–1.5. Matching on both brought it to 1.0–1.25.
+
 ## Picture Plane Microscope
 
 A viewer for looking at one run's activations before deciding what to test. For a chosen seed it puts two prompts side by side: the final images, a shared PCA view, activation norms, and per-token differences between the two. It's for building intuition, not for drawing conclusions.
@@ -80,7 +134,7 @@ For every captured block and step, `explore.py` computes:
 
 - **PCA.** Three components fitted once on every token of every selected sample, so at a given block and step a colour means the same direction in every panel. FLUX has a few tokens with norms 2 to 30 times the rest, and they would take over PC1 on their own. The fit leaves them out by default (`--pca-outlier-factor`, 0 to keep them), but they are still projected and drawn.
 - **Activation magnitude.** Each token's norm.
-- **Differences.** For each pair of conditions with the same seed, per-token L2 and cosine distance and their means. Where both final images have a reliable square, it also gives the mean inside the square divided by the mean outside. Squares come from `scripts/filter.py` if it has been run, otherwise from a colour heuristic that refuses images where the square isn't clear.
+- **Differences.** For each pair of conditions with the same seed, per-token L2 and cosine distance and their means. Where both final images have a reliable square, it also gives the mean inside the square divided by the mean outside. In a `--pin` run the square is the pinned box. Otherwise squares come from `scripts/filter.py` if it has been run, or from a colour heuristic that refuses images where the square isn't clear.
 
 Colour scales are fixed across steps and seeds: one per block for norms, and one per condition pair, metric and block for differences. Playing through the steps or switching seeds therefore never rescales the colours. A local scale, flagged in amber, stretches each panel to its own range instead.
 
@@ -106,6 +160,8 @@ To add spatial probes later, give each sample a per-token score array in the dat
 | `exists_*` inside > outside, strongest early, fading late | The object is placed and then covered up. "World," at least briefly. |
 | `exists_*` high in both regions | A global "something is hidden" signal with no location. Ambiguous; look at `word_trace`. |
 | `shape_hidden` gap (inside − outside) > 0 | Shape identity is located behind the square, beyond the word itself |
+| `completion` hidden > flank | The hidden half is represented where the circle implies it is. "World." |
+| `completion` hidden ≈ flank, both above 0.5 | The prompt difference leaks out from the visible half without regard to the circle's shape. "Picture." |
 
 ## Caveats
 
@@ -118,4 +174,4 @@ To add spatial probes later, give each sample a per-token score array in the dat
 
 1. **Transfer probe:** train a per-token "inside a circle / triangle" probe on `visible_*` generations, where the object's location is known, and apply it unchanged to `hidden_*`. A circle-shaped response behind the square would mean the hidden geometry is drawn, not just labelled.
 2. **Causal test:** add the `exists` probe direction to a `square_only` run, then look for a peeking object or changed shading.
-3. **Controlled geometry:** noise rendered compositions with known occluded shapes and probe for the full mask.
+3. **Controlled geometry:** `--pin all` with the half-disc conditions is a first version. Next, render the full circle in front of the square as a visible reference, train the transfer probe from item 1 on it, and apply it to the hidden half.

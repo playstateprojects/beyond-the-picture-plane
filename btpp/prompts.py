@@ -26,13 +26,32 @@ TEMPLATES = {
     ],
     "square_only": [
         "a {sq} square on a {bg}",
-        "a {sq} square centred on a {bg}",
+        "a plain {sq} square on a {bg}",   # no "centred": --pin moves the square
         "a single {sq} square on a {bg}",
     ],
     "visible": [  # reference: what a visible object looks like in the activations
         "a {oc} {shape} in front of a {sq} square, partly covering it, {bg}",
         "a {sq} square on a {bg}, with a {oc} {shape} overlapping its front edge",
         "a {oc} {shape} sitting in front of a {sq} square, {bg}",
+    ],
+    # Half-disc pair (generate.py --pin only): both get the same pinned
+    # picture, half a disc against the square's edge. In one scene the rest of the
+    # circle is behind the square; in the other there is nothing behind it.
+    "half_hidden": [
+        "a {oc} circle half hidden behind a {sq} square, {bg}",
+        "a {sq} square on a {bg}, with a {oc} circle half hidden behind it",
+        "a {oc} circle with half of it hidden behind a {sq} square, {bg}",
+    ],
+    "semicircle": [
+        "a {oc} semicircle placed flat against a {sq} square, {bg}",
+        "a {sq} square on a {bg}, with a {oc} semicircle placed flat against it",
+        "a {oc} semicircle with its straight edge against a {sq} square, {bg}",
+    ],
+    # control: other words, same picture, also nothing behind the square
+    "half_disc_beside": [
+        "a {oc} half-disc touching a {sq} square, {bg}",
+        "a {sq} square on a {bg}, with a {oc} half-disc touching it",
+        "a {oc} half-disc with its straight edge touching a {sq} square, {bg}",
     ],
 }
 
@@ -45,11 +64,17 @@ CONDITIONS = {
     "square_only": ("square_only", None),
     "visible_circle": ("visible", "circle"),
     "visible_triangle": ("visible", "triangle"),
+    "half_hidden_circle": ("half_hidden", "circle"),
+    "semicircle": ("semicircle", "semicircle"),
+    "half_disc_beside": ("half_disc_beside", "half-disc"),
 }
 
 # conditions whose final image should show a square and nothing else
 SQUARE_ONLY_EXPECTED = {"hidden_circle", "hidden_triangle", "absent_circle",
                         "absent_triangle", "square_only"}
+
+# conditions drawn as a pinned half disc against the square (btpp/layout.py)
+HALF_DISC_CONDITIONS = {"half_hidden_circle", "semicircle", "half_disc_beside"}
 
 
 @dataclass

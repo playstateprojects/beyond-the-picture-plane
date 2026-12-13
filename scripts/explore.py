@@ -158,8 +158,9 @@ def colour_fraction(img, colour):
 
 
 def image_checks(run, s, grid, filt):
-    """Square mask (filter.py's if it has run, else the heuristic above) and how
-    much of the named object's colour shows in the final image."""
+    """Square mask (the pinned box from generate.py --pin, else filter.py's if
+    it has run, else the heuristic above) and how much of the named object's colour
+    shows in the final image."""
     img_path = run / "images" / f"{s['id']}.png"
     img = None
     if img_path.exists():
@@ -167,7 +168,12 @@ def image_checks(run, s, grid, filt):
         if img.size != (grid * PATCH, grid * PATCH):
             img = img.resize((grid * PATCH, grid * PATCH))
     f = filt.get(s["id"])
-    if f is not None:
+    if s.get("square_box"):   # placed, not detected: exact whatever the image shows
+        r0, c0, r1, c1 = s["square_box"]
+        mask = np.zeros((grid, grid), bool)
+        mask[r0:r1, c0:c1] = True
+        problems, source = [], "pinned layout"
+    elif f is not None:
         mask_path = run / "masks" / f"{s['id']}.npy"
         mask = np.load(mask_path).astype(bool) if mask_path.exists() else None
         problems = sorted(set(f.get("reason", "").split(",")) & BAD_SQUARE)
@@ -183,7 +189,7 @@ def image_checks(run, s, grid, filt):
               "problems": problems, "source": source}
     oc = s.get("object_colour")
     visible = None
-    if img is not None and oc in OBJECT_HUES:
+    if img is not None and oc in OBJECT_HUES and not s.get("half_disc"):  # half disc: meant to show
         leak = colour_fraction(img, oc)
         visible = {"colour": oc, "fraction": round(leak, 5), "visible": leak > LEAK_THRESHOLD}
     return square, visible

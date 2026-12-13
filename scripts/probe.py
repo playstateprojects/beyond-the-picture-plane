@@ -9,12 +9,25 @@ we train a per-token logistic-regression probe twice:
 If the signal is just the prompt broadcast everywhere, both regions decode
 equally. If the model put the object somewhere, inside beats outside.
 
+The "completion" comparison (half_hidden_circle vs semicircle, from a
+--pin run) uses two other regions behind the square, matched for distance
+from the visible half disc and from the square's edges:
+  - HIDDEN: tokens inside the implied circle (where its hidden half would be)
+  - FLANK:  tokens outside it
+Both prompts get identical pixels. If the model completes the circle, hidden
+beats flank; if the prompt just leaks out from the visible half, they tie.
+"completion_placebo" applies the same regions to hidden_circle vs absent_circle,
+whose pictures have no disc, to show what the regions' positions alone give.
+"wording_control" compares semicircle with half_disc_beside: the same picture,
+other words, nothing behind the square in either. It shows what a prompt
+difference spreading out from the visible half gives on its own.
+
 Cross-validation is grouped by seed, so a seed's samples never appear in both
 train and test. The shuffled control flips labels within each seed pair.
 
 Writes runs/v1/probe_results.csv and runs/v1/plots/<comparison>.png
 """
-import argparse, json
+import argparse, json, sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -28,6 +41,9 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from btpp.layout import half_disc, half_disc_regions   # noqa: E402
+
 COMPARISONS = {
     # does the model keep track of WHICH hidden shape?
     "shape_hidden": ("hidden_circle", "hidden_triangle"),
@@ -36,7 +52,20 @@ COMPARISONS = {
     "exists_circle": ("hidden_circle", "absent_circle"),
     # does merely mentioning a triangle leave a trace?
     "word_trace": ("absent_triangle", "square_only"),
+    "word_trace_circle": ("absent_circle", "square_only"),
+    # same pinned picture: is the rest of the circle represented behind the square?
+    "completion": ("half_hidden_circle", "semicircle"),
+    # the same regions on pictures with no disc: what position alone gives
+    "completion_placebo": ("hidden_circle", "absent_circle"),
+    # same picture, other words, nothing behind the square in either: what a prompt
+    # difference spreading out from the visible half gives
+    "wording_control": ("semicircle", "half_disc_beside"),
 }
+# the two regions each comparison is trained on (default: inside vs outside the square)
+REGIONS = {c: ("hidden", "flank") for c in ("completion", "completion_placebo", "wording_control")}
+REGION_TITLES = {"inside": "Inside square", "outside": "Outside square",
+                 "hidden": "Behind square, inside the implied circle",
+                 "flank": "Behind square, outside it (same distances)"}
 
 
 def regions(mask: np.ndarray):
@@ -45,8 +74,36 @@ def regions(mask: np.ndarray):
     return np.flatnonzero(inside), np.flatnonzero(outside)
 
 
-def load_comparison(run, a, b, filt, tokens_per_region, rng, paired):
-    ok = {c: {r["id"]: r for r in filt if r["condition"] == c and r["compliant"]} for c in (a, b)}
+def completion_tokens(s, grid, n_max, seed):
+    """Hidden and flank token indices with the same joint histogram of distance to
+    the visible half and distance to the square's edge (1-token bins), at most n_max
+    each. Seeded by the seed, so both conditions of a seed use the same tokens. The
+    geometry depends only on seed and square, so pinned samples without a disc
+    (the placebo) get the regions their seed's half disc would have."""
+    disc = s.get("half_disc") or half_disc(s["seed"], s["square_box"], grid)
+    reg = half_disc_regions(disc, s["square_box"], grid)
+    rng = np.random.default_rng(seed)
+    bins = (np.floor(np.minimum(reg["dist"], 999)) * 1000
+            + np.floor(np.minimum(reg["border"], 999))).astype(int).ravel()
+    h, f = np.flatnonzero(reg["hidden"]), np.flatnonzero(reg["flank"])
+    bh, bf = bins[h], bins[f]
+    H, F = [np.array([], int)], [np.array([], int)]
+    for b in np.intersect1d(bh, bf):
+        hb, fb = rng.permutation(h[bh == b]), rng.permutation(f[bf == b])
+        n = min(len(hb), len(fb))
+        H.append(hb[:n])
+        F.append(fb[:n])
+    H, F = np.concatenate(H), np.concatenate(F)
+    keep = rng.permutation(len(H))[:n_max]   # the same pairs from both, so bins stay matched
+    return H[keep], F[keep]
+
+
+def load_comparison(run, comp, filt, samples, grid, tokens_per_region, rng, paired):
+    a, b = COMPARISONS[comp]
+    names = REGIONS.get(comp, ("inside", "outside"))
+    # the half-disc regions need a pinned square: unpinned samples sit out those comparisons
+    usable = lambda r: r["compliant"] and (comp not in REGIONS or "square_box" in samples.get(r["id"], {}))
+    ok = {c: {r["id"]: r for r in filt if r["condition"] == c and usable(r)} for c in (a, b)}
     seeds = {c: {int(i.rsplit("_", 1)[1]): i for i in ok[c]} for c in (a, b)}
     if paired:
         common = sorted(set(seeds[a]) & set(seeds[b]))
@@ -54,15 +111,21 @@ def load_comparison(run, a, b, filt, tokens_per_region, rng, paired):
     else:
         chosen = [(i, 0, s) for s, i in seeds[a].items()] + [(i, 1, s) for s, i in seeds[b].items()]
 
-    feats = defaultdict(lambda: {"inside": [], "outside": []})
-    meta = {"inside": [], "outside": []}   # (label, seed, sample_idx) per token
+    feats = defaultdict(lambda: {r: [] for r in names})
+    meta = {r: [] for r in names}   # (label, seed, sample_idx) per token
     for k, (sid, label, seed) in enumerate(chosen):
-        mask = np.load(run / "masks" / f"{sid}.npy")
         acts = torch.load(run / "acts" / f"{sid}.pt")
-        for region, idx in zip(("inside", "outside"), regions(mask)):
-            if len(idx) == 0:
+        if comp in REGIONS:
+            picks = dict(zip(names, completion_tokens(samples[sid], grid, tokens_per_region, seed)))
+        else:
+            picks = {}
+            for region, idx in zip(names, regions(np.load(run / "masks" / f"{sid}.npy"))):
+                if len(idx):
+                    picks[region] = rng.choice(idx, size=min(tokens_per_region, len(idx)),
+                                               replace=False)
+        for region, pick in picks.items():
+            if len(pick) == 0:
                 continue
-            pick = rng.choice(idx, size=min(tokens_per_region, len(idx)), replace=False)
             for key, x in acts.items():
                 feats[key][region].append(x[pick].float().numpy())
             meta[region].extend([(label, seed, k)] * len(pick))
@@ -104,14 +167,15 @@ def plot(df, comp, path):
     grid = lambda region: (d[d.region == region]
                            .pivot(index="block", columns="step", values="token_acc")
                            .reindex(index=blocks, columns=steps))
-    ins, outs = grid("inside"), grid("outside")
+    r1, r2 = REGIONS.get(comp, ("inside", "outside"))
+    ins, outs = grid(r1), grid(r2)
     diff = ins - outs
     lim = max(0.05, float(np.nanmax(np.abs(diff.values))))
 
     fig, axes = plt.subplots(1, 3, figsize=(13, 0.45 * len(blocks) + 2), constrained_layout=True)
-    panels = [(ins, "Inside square: token accuracy", "Blues", 0.5, 1.0),
-              (outs, "Outside square: token accuracy", "Blues", 0.5, 1.0),
-              (diff, "Inside minus outside", "RdBu_r", -lim, lim)]
+    panels = [(ins, f"{REGION_TITLES[r1]}: token accuracy", "Blues", 0.5, 1.0),
+              (outs, f"{REGION_TITLES[r2]}: token accuracy", "Blues", 0.5, 1.0),
+              (diff, f"{r1.capitalize()} minus {r2}", "RdBu_r", -lim, lim)]
     for ax, (g, title, cmap, lo, hi) in zip(axes, panels):
         im = ax.imshow(g.values, cmap=cmap, vmin=lo, vmax=hi, aspect="auto")
         ax.set_xticks(range(len(steps)), steps)
@@ -148,11 +212,18 @@ def main():
 
     run = Path(args.run)
     filt = [json.loads(l) for l in open(run / "filter.jsonl")]
+    samples = {}
+    for line in open(run / "meta.jsonl"):
+        try:
+            s = json.loads(line)
+        except json.JSONDecodeError:
+            continue   # truncated last line after a preemption
+        samples[s["id"]] = s
+    grid = json.loads((run / "config.json").read_text())["size"] // 16
     (run / "plots").mkdir(exist_ok=True)
     rows = []
     for comp in args.comparisons.split(","):
-        a, b = COMPARISONS[comp]
-        data, n = load_comparison(run, a, b, filt, args.tokens_per_region,
+        data, n = load_comparison(run, comp, filt, samples, grid, args.tokens_per_region,
                                   np.random.default_rng(args.seed), not args.unpaired)
         if n < 2 * args.folds:
             print(f"{comp}: only {n} usable samples, skipping")

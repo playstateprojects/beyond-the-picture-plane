@@ -19,14 +19,37 @@ HUE_RANGES = {  # hue in [0, 1)
 }
 
 
-def colour_fraction(img: np.ndarray, colour: str) -> float:
+def colour_mask(img: np.ndarray, colour: str) -> np.ndarray:
     hsv = rgb_to_hsv(img.astype(np.float32) / 255.0)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     hit = np.zeros(h.shape, bool)
     for lo, hi in HUE_RANGES[colour]:
         hit |= (h >= lo) & (h < hi)
-    hit &= (s > 0.45) & (v > 0.35)
-    return float(hit.mean())
+    return hit & (s > 0.45) & (v > 0.35)
+
+
+def colour_fraction(img: np.ndarray, colour: str) -> float:
+    return float(colour_mask(img, colour).mean())
+
+
+def analyse_pinned(img: np.ndarray, pinned: np.ndarray, object_colour: str,
+                   fg_thresh: int = 60, seam: int = 8) -> dict:
+    """For half-disc samples (generate.py --pin), where everything meant to
+    show is pinned: check only that the model drew nothing else in the generated
+    region. pinned: [grid, grid] bool token mask. Pixels within `seam` of the
+    pinned tokens are skipped."""
+    patch = img.shape[0] // pinned.shape[0]
+    held = np.kron(pinned, np.ones((patch, patch), bool))
+    free = ~ndimage.binary_dilation(held, iterations=seam)
+    border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]]).astype(int)
+    bg = np.median(border, axis=0)
+    fg = ndimage.binary_opening(np.abs(img.astype(int) - bg).sum(-1) > fg_thresh, iterations=1)
+    other = float((fg & free).mean())
+    leak = float((colour_mask(img, object_colour) & free).mean())
+    failed = [why for bad, why in ((other > 0.005, "other_foreground"),
+                                   (leak > 0.002, "object_colour_leak")) if bad]
+    return {"compliant": not failed, "reason": ",".join(failed), "bg_rgb": bg.tolist(),
+            "other_frac": round(other, 4), "colour_leak": round(leak, 4)}
 
 
 def token_mask(mask: np.ndarray, grid: int) -> np.ndarray:
