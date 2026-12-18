@@ -1,0 +1,14 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Static assets only, no Worker script. Files sit under public/beyond-the-picture-plane/
+	// so their paths match the route below, which leaves the rest of playstateprojects.com
+	// to whatever serves it now.
+	"name": "beyond-the-picture-plane",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "./public"
+	},
+	"routes": [
+		{ "pattern": "playstateprojects.com/beyond-the-picture-plane*", "zone_name": "playstateprojects.com" }
+	]
+}

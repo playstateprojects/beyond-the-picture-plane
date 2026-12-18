@@ -1,0 +1,13 @@
+{
+  "name": "beyond-the-picture-plane-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "../.venv/bin/python build.py",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  }
+}

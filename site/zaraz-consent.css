@@ -1,0 +1,315 @@
+/* Zaraz consent modal, restyled after style.css.
+   Not deployed with the site: paste this whole file into the Cloudflare dashboard,
+   Tag management > Consent > Custom CSS, and save.
+
+   Zaraz draws the modal inside a shadow root, so the page's own CSS can't reach it.
+   Zaraz appends this stylesheet after its defaults inside that root, so a rule here
+   wins over a default with the same selector. The modal shows on every page of
+   playstateprojects.com, so the font falls back to the homepage's Inter where
+   Hanken Grotesk isn't loaded.
+
+   The mark beside the title is the favicon: a dashed circle half behind a black square.
+   Hovering or focusing Accept All brings the circle out; Reject All hides it completely. */
+
+*, *::before, *::after { box-sizing: border-box; }
+::selection { background: #000; color: #fff; }
+:focus-visible { outline: 3px solid #000; outline-offset: 3px; }
+
+.cf_modal {
+  --padding: 24px;
+  --rule: 2px solid #000;
+  max-width: 560px;
+  padding: var(--padding) var(--padding) 0;
+  border: var(--rule);
+  border-radius: 0;
+  filter: none;
+  background: #fff;
+  color: #000;
+  font-family: 'Hanken Grotesk Variable', 'Hanken Grotesk', Inter, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  scrollbar-width: thin;
+  scrollbar-color: #000 #fff;
+}
+.cf_modal[open] { animation: cf-in .28s cubic-bezier(.2, .7, .2, 1); }
+@keyframes cf-in { from { opacity: 0; transform: translateY(12px); } }
+
+/* The page goes grey and pale under a 32-column grid, FLUX's patch grid. */
+.cf_modal::backdrop {
+  background-color: rgba(255, 255, 255, .74);
+  background-image:
+    linear-gradient(rgba(0, 0, 0, .13) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, .13) 1px, transparent 1px);
+  background-size: calc(100vw / 32) calc(100vw / 32);
+  -webkit-backdrop-filter: grayscale(1) blur(2px);
+  backdrop-filter: grayscale(1) blur(2px);
+}
+.cf_modal[open]::backdrop { animation: cf-fade .3s ease-out; }
+@keyframes cf-fade { from { opacity: 0; } }
+
+/* title, with the circle behind the square */
+.title_container {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 96px;
+  margin: 0;
+  padding: 0 0 18px 80px;
+  border-bottom: var(--rule);
+}
+.cf_modal h2 {
+  margin: 0;
+  font-size: clamp(1.9rem, 7vw, 2.5rem);
+  font-weight: 900;
+  letter-spacing: -.045em;
+  line-height: .95;
+}
+.title_container::before,
+.title_container::after { content: ''; position: absolute; pointer-events: none; }
+.title_container::after { left: 0; bottom: 18px; width: 42px; height: 42px; background: #000; }
+.title_container::before {
+  left: 24px;
+  bottom: 42px;
+  width: 36px;
+  height: 36px;
+  border: 3px dashed #000;
+  border-radius: 50%;
+  transition: transform .35s cubic-bezier(.3, .7, .2, 1), background-color .2s, border-color .2s;
+  animation: cf-peek .6s cubic-bezier(.3, .7, .2, 1) .3s backwards;
+}
+@keyframes cf-peek { from { transform: translate(-21px, 21px); } }
+.cf_modal:has(#cf_consent-buttons__accept-all:is(:hover, :focus-visible)) .title_container::before {
+  transform: translate(14px, -14px);
+  border: 3px solid #b3261e;
+  background: #b3261e;
+}
+.cf_modal:has(#cf_consent-buttons__reject-all:is(:hover, :focus-visible)) .title_container::before {
+  transform: translate(-21px, 21px);
+}
+
+/* intro text, if any is set under Consent modal text */
+.cf_consent-intro {
+  margin: 18px 0 0;
+  font-size: 1.02rem;
+  font-weight: 500;
+  line-height: 1.55;
+  text-align: left;
+}
+.cf_consent-intro:empty,
+.cf_modal hr,
+.cf_modal p:empty { display: none; }
+.cf_modal a { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.cf_modal a:hover { background: #000; color: #fff; }
+
+/* purposes: one ruled row each, with a switch */
+.cf_modal ul { margin: 0; padding: 0; }
+#cf_modal_body > .cf_consent-container,
+#cf_modal_vendors > .cf_consent-container {
+  margin: 22px 0 0;
+  padding: 0;
+  overflow: visible;
+  border-top: var(--rule);
+}
+/* no intro text: the title's rule already opens the list */
+#cf_modal_body > .cf_consent-intro:empty ~ .cf_consent-container { margin-top: 0; border-top: 0; }
+.cf_consent-element.cf_consent-tcf-element {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0;
+  padding: 14px 0;
+  border-bottom: var(--rule);
+}
+.cf_consent-element + .cf_consent-element { margin-top: 0; }
+.cf_consent-tcf-element > label { flex: 1; min-width: 0; }
+.cf_consent-tcf-element > div { flex: none; }
+
+.cf-checkbox {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 26px;
+  margin: 0;
+  border: var(--rule);
+  background: #fff;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.cf-checkbox::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  background: #000;
+  transition: transform .15s cubic-bezier(.3, .7, .2, 1), background-color .15s;
+}
+.cf-checkbox:checked { background: #000; }
+.cf-checkbox:checked::after { background: #fff; transform: translateX(20px); }
+
+/* expanders, marked + and − as on the page */
+.cf_modal summary {
+  position: relative;
+  padding-left: 1.4em;
+  list-style: none;
+  cursor: pointer;
+}
+.cf_modal summary::-webkit-details-marker { display: none; }
+.cf_modal summary:focus-visible { outline-offset: 2px; }
+.cf_modal summary::before { content: '+'; position: absolute; left: 0; top: 0; font-weight: 800; }
+.cf_modal details[open] > summary::before { content: '\2212'; }
+.cf_modal summary:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.cf_consent-tcf-element > label > details > summary { font-size: 1rem; font-weight: 700; line-height: 1.35; }
+.cf_modal details details > summary {
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.cf_modal details details details > summary {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: .8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cf_modal details > :nth-child(2) {
+  margin: 10px 0 4px .3em;
+  padding-left: calc(1.1em - 2px);
+  border-left: var(--rule);
+  font-size: .9rem;
+  font-weight: 500;
+  line-height: 1.55;
+}
+.cf_modal details > :nth-child(2) > * { margin-top: 10px; }
+.cf_modal details > :nth-child(2) > :first-child { margin-top: 0; }
+
+.cf_modal h3 {
+  margin: 0 0 4px;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.cf_consent-illustrations > * { font-size: 1em; }
+.cf_consent-illustrations ul { padding-left: 1.15em; list-style: square; }
+.cf_consent-illustrations li + li { margin-top: 6px; }
+
+.cf_consent-vendors-list { list-style: none; }
+.cf_consent-vendors-list > li { padding: 4px 0; }
+.cf_consent-vendors-list > li > span + span:not(.cf_label) {
+  display: block;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: .76rem;
+}
+.cf_label {
+  display: inline-block;
+  margin-left: .6em;
+  padding: 2px 5px 1px;
+  border: var(--rule);
+  font-family: inherit;
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  vertical-align: .15em;
+  white-space: nowrap;
+}
+
+/* partner list: a link in, a square button back */
+.cf_consent-vendorlist-button {
+  margin: 16px 0 0;
+  padding: 0 .1em;
+  background: none;
+  color: #000;
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cf_consent-vendorlist-button:hover { background: #000; color: #fff; }
+#cf_consent-buttons__hide-partners {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: var(--rule);
+  background: #fff;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1;
+  text-decoration: none;
+}
+#cf_consent-buttons__hide-partners:hover { background: #000; color: #fff; }
+#cf_modal_vendors > .cf_consent-container { margin-top: 18px; }
+
+/* buttons: Accept and Reject weigh the same, Confirm below. The bar stays in view while the list scrolls. */
+.cf_consent-buttons {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  max-width: none;
+  margin: 24px calc(-1 * var(--padding)) 0;
+  padding: 16px var(--padding);
+  border-top: var(--rule);
+  background: #fff;
+}
+.cf_button {
+  display: block;
+  height: auto;
+  min-height: 46px;
+  margin: 0;
+  padding: 12px 14px;
+  border: var(--rule);
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+  transition: background-color .12s, color .12s;
+}
+.cf_button:hover { background: #fff; color: #000; }
+.cf_button--save { grid-column: 1 / -1; background: #fff; color: #000; }
+.cf_button--save:hover { background: #000; color: #fff; }
+
+/* phones: a sheet from the bottom edge */
+@media (max-width: 520px) {
+  .cf_modal {
+    --padding: 18px;
+    width: 100%;
+    max-width: 100%;
+    max-height: 88vh;
+    max-height: 88dvh;
+    margin: auto 0 0;
+    border-width: 2px 0 0;
+  }
+  .cf_modal[open] { animation-name: cf-up; }
+  .cf_consent-buttons { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+@keyframes cf-up { from { transform: translateY(40px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cf_modal[open], .cf_modal[open]::backdrop, .title_container::before { animation: none; }
+  .title_container::before, .cf-checkbox, .cf-checkbox::after, .cf_button { transition: none; }
+}

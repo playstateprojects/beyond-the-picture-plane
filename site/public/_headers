@@ -1,0 +1,4 @@
+/beyond-the-picture-plane/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/beyond-the-picture-plane/img/*
+  Cache-Control: public, max-age=86400

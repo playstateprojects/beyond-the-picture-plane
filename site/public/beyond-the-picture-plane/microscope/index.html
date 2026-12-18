@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picture Plane Microscope</title>
+<!--
+  Picture Plane Microscope viewer. Plain HTML/CSS/JS, no build step.
+  scripts/explore.py copies this file next to manifest.js and data/*.js. Data is
+  loaded with <script> tags (not fetch), so the page also works from file://.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --raised: #222;
+  --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #6e6e6e;
+  --hair: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+  --accent: #338ced; --s1: #338ced; --s2: #e76624; --s3: #00a888; --warn: #fbb315;
+  --cell: clamp(170px, min(21vw, 27vh), 290px);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); }
+h1, h2, h3 { margin: 0; font-weight: 600; }
+h1 { font-size: 15px; letter-spacing: .02em; }
+h2 { font-size: 13px; }
+h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+small, .dim { color: var(--ink-2); }
+.num, table { font-variant-numeric: tabular-nums; }
+button, select, input { font: inherit; color: inherit; }
+a { color: var(--accent); }
+
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 12px 20px 8px; }
+header .run { color: var(--ink-2); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 8px 20px;
+  background: var(--surface); border-block: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+.controls label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+select { background: var(--raised); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 3px 9px; cursor: pointer; color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper .track { display: flex; flex-direction: column; width: 180px; }
+.stepper input { width: 100%; margin: 0; accent-color: var(--accent); }
+.stepper .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); padding: 0 2px; }
+.stepper .ticks span.on { color: var(--ink); }
+#play { background: var(--raised); border: 1px solid var(--border); border-radius: 4px; width: 30px; height: 26px; cursor: pointer; }
+#stepLabel { min-width: 96px; }
+
+.prompts { padding: 10px 20px 4px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; }
+.prompts .text { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+.prompts mark { background: rgba(251,179,21,.16); color: var(--ink); border-bottom: 1px solid var(--warn); padding: 0 1px; }
+.badge { display: inline-block; min-width: 20px; text-align: center; font-weight: 700; font-size: 11px;
+  border: 1.5px solid var(--ink); border-radius: 3px; padding: 0 4px; }
+.badge.b { border-style: dashed; }
+
+.layout { display: grid; grid-template-columns: auto minmax(250px, 320px); gap: 20px; padding: 12px 20px; align-items: start; }
+.grid { display: grid; grid-template-columns: 116px var(--cell) var(--cell) 170px; gap: 8px 12px; align-items: start; }
+.colhead { padding-bottom: 2px; display: flex; gap: 6px; align-items: baseline; }
+.colhead .cond { font-weight: 600; }
+.rowhead { padding-top: 4px; }
+.rowhead b { display: block; }
+.q { background: none; border: 1px solid var(--axis); color: var(--ink-2); border-radius: 50%; width: 17px; height: 17px;
+  font-size: 10px; line-height: 1; cursor: pointer; padding: 0; margin-left: 4px; vertical-align: 1px; }
+figure { margin: 0; }
+figcaption { font-size: 11px; color: var(--ink-2); margin-top: 3px; min-height: 16px; }
+figcaption .warn { color: var(--warn); }
+canvas.map { width: var(--cell); height: var(--cell); display: block; background: var(--surface);
+  border-radius: 3px; cursor: crosshair; image-rendering: pixelated; }
+body.local canvas.map:not([data-kind="img"]) { outline: 1px dashed var(--warn); outline-offset: 2px; }
+.missing { width: var(--cell); height: var(--cell); display: grid; place-items: center; background: var(--surface);
+  color: var(--ink-3); border-radius: 3px; text-align: center; padding: 12px; }
+
+.legend { font-size: 11px; color: var(--ink-2); padding-top: 4px; }
+.legend .bar { height: 10px; border-radius: 2px; margin: 4px 0 2px; }
+.legend .ends { display: flex; justify-content: space-between; color: var(--ink); }
+.legend .pc { margin-bottom: 8px; }
+.legend .scope { margin-top: 4px; }
+.localtag { display: none; color: var(--warn); font-weight: 600; }
+body.local .localtag { display: inline; }
+
+.inspector { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px;
+  position: sticky; top: calc(var(--controls-h, 60px) + 12px); }
+.inspector table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.inspector td, .inspector th { padding: 2px 4px; text-align: right; }
+.inspector td:first-child, .inspector th:first-child { text-align: left; color: var(--ink-2); font-weight: 400; }
+.inspector tr.sep td { border-top: 1px solid var(--hair); padding-top: 6px; }
+
+.difference { display: grid; grid-template-columns: auto minmax(260px, 340px) minmax(360px, 1fr); gap: 20px; padding: 8px 20px 12px;
+  border-top: 1px solid var(--border); align-items: start; }
+.difference > div > h2 { margin: 8px 0 8px; }
+.difference .legend { width: var(--cell); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin-top: 8px; }
+.panel h3 { margin-bottom: 8px; }
+dl { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
+dt { color: var(--ink-2); font-size: 11px; margin-top: 8px; }
+dt:first-child { margin-top: 0; }
+dd { margin: 0; }
+dd .big { font-size: 17px; }
+dd.selected .big { color: var(--ink); }
+dd:not(.selected) .big { color: var(--ink-2); font-size: 14px; }
+.na { color: var(--ink-3); }
+
+#chart { width: 100%; height: 230px; display: block; overflow: visible; }
+#chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+#chart .grid line { stroke: var(--hair); }
+#chart .axis { stroke: var(--axis); }
+.chartlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--ink-2); }
+.chartlegend svg { vertical-align: middle; margin-right: 4px; }
+details.table summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-top: 6px; }
+details.table table { border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+details.table th, details.table td { padding: 2px 8px; text-align: right; border-bottom: 1px solid var(--hair); }
+
+.notes { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr); gap: 20px; padding: 4px 20px 40px; }
+.interpret { border-left: 3px solid var(--warn); }
+.interpret ul { margin: 0; padding-left: 18px; }
+.interpret li { margin: 4px 0; }
+.interpret .dynamic li { color: var(--ink); }
+.interpret .static li { color: var(--ink-2); }
+.help details { border-bottom: 1px solid var(--hair); padding: 6px 0; }
+.help summary { cursor: pointer; font-weight: 600; }
+.help p { color: var(--ink-2); margin: 6px 0 2px; max-width: 70ch; }
+.help details[open] summary { color: var(--accent); }
+
+#tip { position: fixed; pointer-events: none; z-index: 20; background: rgba(0,0,0,.88); border: 1px solid var(--border);
+  border-radius: 4px; padding: 4px 7px; font-size: 12px; display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.empty { max-width: 640px; margin: 80px auto; padding: 0 20px; color: var(--ink-2); }
+.empty code { color: var(--ink); }
+.error { color: var(--warn); padding: 8px 20px; }
+
+@media (max-width: 1180px) {
+  .layout, .difference, .notes { grid-template-columns: 1fr; }
+  .inspector { position: static; }
+}
+</style>
+<script src="manifest.js"></script>
+</head>
+<body>
+<header>
+  <h1>Picture Plane Microscope</h1>
+  <span class="run" id="runInfo"></span>
+</header>
+
+<nav class="controls" aria-label="View controls">
+  <label>Seed <select id="seed"></select></label>
+  <label><span class="badge">A</span> <select id="condA"></select></label>
+  <label><span class="badge b">B</span> <select id="condB"></select></label>
+  <label>Block <select id="block"></select></label>
+  <div class="stepper">
+    <button id="play" title="Play through captured steps (space)" aria-label="Play">▶</button>
+    <div class="track">
+      <input type="range" id="step" min="0" value="0" step="1" aria-label="Denoising step">
+      <div class="ticks" id="ticks"></div>
+    </div>
+    <span id="stepLabel" class="num"></span>
+  </div>
+  <label>Metric <span class="seg" id="metric">
+    <button data-v="l2">L2</button><button data-v="cos">cosine</button></span></label>
+  <label>Scale <span class="seg" id="scale">
+    <button data-v="shared">shared</button><button data-v="local">local</button></span></label>
+  <label><input type="checkbox" id="outline" checked> square outline</label>
+</nav>
+
+<section class="prompts" aria-label="Prompts">
+  <span class="badge">A</span><span class="text" id="promptA"></span>
+  <span class="badge b">B</span><span class="text" id="promptB"></span>
+  <span></span><small>Highlighted words differ between the two prompts. Same seed = same starting noise.</small>
+</section>
+<div class="error" id="error" hidden></div>
+
+<main class="layout">
+  <section class="grid" aria-label="Side-by-side comparison">
+    <div></div>
+    <div class="colhead"><span class="badge">A</span><span class="cond" id="headA"></span></div>
+    <div class="colhead"><span class="badge b">B</span><span class="cond" id="headB"></span></div>
+    <div class="colhead dim">Colour scale <span class="localtag">⚠ LOCAL</span></div>
+
+    <div class="rowhead"><b>Final image</b><small>output after the last step; outline = detected square</small></div>
+    <figure><canvas class="map" id="imgA" data-kind="img" data-side="a"></canvas><figcaption id="capA"></figcaption></figure>
+    <figure><canvas class="map" id="imgB" data-kind="img" data-side="b"></canvas><figcaption id="capB"></figcaption></figure>
+    <div class="legend">Square outline: <b>solid</b> = A, <b>dashed</b> = B.<br>Click anywhere to inspect a token; the box marks it on every panel.</div>
+
+    <div class="rowhead"><b>PCA <button class="q" data-help="help-pca" aria-label="About PCA">?</button></b><small>3 shared components → R, G, B</small></div>
+    <canvas class="map" id="pcaA" data-kind="pca" data-side="a"></canvas>
+    <canvas class="map" id="pcaB" data-kind="pca" data-side="b"></canvas>
+    <div class="legend" id="legPca"></div>
+
+    <div class="rowhead"><b>Activation magnitude <button class="q" data-help="help-norm" aria-label="About activation magnitude">?</button></b><small>‖x‖ per token</small></div>
+    <canvas class="map" id="normA" data-kind="norm" data-side="a"></canvas>
+    <canvas class="map" id="normB" data-kind="norm" data-side="b"></canvas>
+    <div class="legend" id="legNorm"></div>
+  </section>
+
+  <aside class="inspector" id="inspector" aria-live="polite"></aside>
+</main>
+
+<section class="difference" aria-label="Difference between A and B">
+  <div>
+    <h2 id="diffTitle"></h2>
+    <canvas class="map" id="diff" data-kind="diff"></canvas>
+    <div class="legend" id="legDiff"></div>
+  </div>
+  <div>
+    <div class="panel" id="measured"></div>
+  </div>
+  <div>
+    <h2 id="chartTitle"></h2>
+    <div class="chartlegend" id="chartLegend"></div>
+    <svg id="chart" role="img" aria-label="Mean difference across denoising steps"></svg>
+    <details class="table"><summary>Show the plotted values as a table</summary><div id="chartTable"></div></details>
+  </div>
+</section>
+
+<section class="notes">
+  <div class="panel interpret" id="interpret"></div>
+  <div class="panel help">
+    <h3>What am I looking at?</h3>
+    <details id="help-pca"><summary>PCA view</summary>
+      <p>Each token's activation has thousands of numbers. PCA finds the three directions along which tokens vary most, here fitted once on every token of every sample at this block and step, and projects each token onto them. PC1 → red, PC2 → green, PC3 → blue, mid-grey = the average token. Because A and B share one basis, the same colour means the same direction in both. Colours can't be compared across blocks or steps: each has its own basis. Signs are arbitrary, so each axis is flipped to agree with the previous captured step, which keeps playback steady but can't stop two axes swapping order.</p>
+      <p>FLUX has a few "massive activation" tokens with norms 2–30× the rest. They would take over PC1 on their own, so they are left out of the fit (they are still projected and show up saturated). The explained variance refers to the tokens in the fit. PCA keeps only the largest directions of variation, so a small difference that matters can be invisible here: check the difference map.</p>
+    </details>
+    <details id="help-norm"><summary>Activation magnitude</summary>
+      <p>The length ‖x‖ of each token's activation vector at this block and step. It shows where the representation is large or small, not what it encodes. The shared scale runs from the 1st to the 99th percentile of all tokens at this block, across every step and sample, so playback shows real changes in magnitude. Tokens above the scale (often FLUX's massive-activation tokens) are drawn at the top colour; click one for its value. When activations were stored with a random projection, norms are preserved approximately.</p>
+    </details>
+    <details id="help-l2"><summary>L2 distance</summary>
+      <p>‖a − b‖ for each token, where a and b are the same token's activations under prompt A and prompt B with the same seed. It measures how far apart the two representations are, in the block's own units. It grows with activation magnitude, so compare blocks with care, and use the "% of mean token norm" figure or cosine distance for a scale-free view.</p>
+    </details>
+    <details id="help-cos"><summary>Cosine distance</summary>
+      <p>1 − cos(a, b) for each token: 0 when the two activations point the same way, 1 when they're orthogonal, 2 when opposite. It ignores length, so it shows changes in direction even where magnitudes differ a lot. Tiny values are normal in late blocks, where tokens share a large common component.</p>
+    </details>
+    <details id="help-scale"><summary>Shared vs local colour scale</summary>
+      <p><b>Shared</b> (default): one scale per block and metric for this pair of conditions, the same across every step and seed, so brightness can be compared across panels, playback frames and seeds. <b>Local</b>: each panel is stretched between its own 1st and 99th percentile (PCA: each component to its own 99th percentile of |score|). That shows the structure within one panel, but colours then can't be compared between panels. Panels drawn at local scale get a dashed amber outline.</p>
+    </details>
+    <details id="help-mask"><summary>Square mask and inside/outside</summary>
+      <p>The square is found in each final image, by <code>scripts/filter.py</code> if it has been run, or otherwise by a simple colour heuristic. If either image has no clear square, there's no inside/outside figure. <b>Inside</b> = tokens inside both A's and B's square, shrunk by one token. <b>Outside</b> = tokens outside both, grown by two. Edge tokens belong to neither. The ratio is mean difference inside ÷ mean difference outside.</p>
+    </details>
+  </div>
+</section>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const M = window.MICROSCOPE_MANIFEST;
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+if (!M) {
+  document.body.innerHTML = `<div class="empty"><h1>Picture Plane Microscope</h1>
+    <p>No data next to this page. Generate a viewer for a run with</p>
+    <p><code>python scripts/explore.py --run runs/first-light</code></p>
+    <p>then open <code>runs/first-light/microscope/index.html</code>.</p></div>`;
+  throw new Error("manifest.js not found");
+}
+
+// ------------------------------------------------------------------ data
+const G = M.run.grid, T = G * G;
+const chunks = {}, loading = {};
+window.Microscope = {
+  addChunk(c) {   // called by data/<key>.js; arrays arrive as base64 float32
+    const dec = (s) => { const b = atob(s), u = new Uint8Array(b.length);
+      for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return new Float32Array(u.buffer); };
+    for (const d of Object.values(c.samples)) { d.pca = dec(d.pca); d.norm = dec(d.norm); }
+    for (const d of Object.values(c.pairs)) for (const m in d) d[m] = dec(d[m]);
+    chunks[c.key] = c;
+  },
+};
+function loadChunk(key) {
+  if (chunks[key]) return Promise.resolve(chunks[key]);
+  return (loading[key] ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = `data/${key}.js`;
+    s.onload = () => chunks[key] ? resolve(chunks[key]) : reject(new Error(`data/${key}.js did not register any data`));
+    s.onerror = () => { delete loading[key]; reject(new Error(`Could not load data/${key}.js. Keep the viewer folder intact.`)); };
+    document.head.append(s);
+  }));
+}
+const bitsToMask = (s) => s ? Uint8Array.from(s, (ch) => ch === "1") : null;
+const sampleIds = {};
+const squares = {};   // sample id -> token mask (only when reliable)
+for (const [id, s] of Object.entries(M.samples)) {
+  sampleIds[`${s.condition}|${s.seed}`] = id;
+  squares[id] = s.square.reliable ? bitsToMask(s.square.mask) : null;
+}
+const images = {};
+function loadImage(src) {
+  return (images[src] ??= new Promise((resolve) => {
+    const im = new Image(); im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = src;
+  }));
+}
+
+// ------------------------------------------------------------------ state
+const mid = (n) => Math.floor((n - 1) / 2);
+const S = { seed: M.seeds[0], a: M.conditions[0], b: M.conditions[1] ?? M.conditions[0],
+  block: M.blocks[mid(M.blocks.length)], step: mid(M.steps.length), metric: "l2", scale: "shared",
+  outline: true, token: null };
+
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("seed") !== null && M.seeds.includes(+p.get("seed"))) S.seed = +p.get("seed");
+  if (M.conditions.includes(p.get("a"))) S.a = p.get("a");
+  if (M.conditions.includes(p.get("b"))) S.b = p.get("b");
+  if (M.blocks.includes(p.get("block"))) S.block = p.get("block");
+  const st = M.steps.indexOf(+p.get("step")); if (p.get("step") !== null && st >= 0) S.step = st;
+  if (["l2", "cos"].includes(p.get("metric"))) S.metric = p.get("metric");
+  if (["shared", "local"].includes(p.get("scale"))) S.scale = p.get("scale");
+  const tok = (p.get("token") || "").split(",").map(Number);
+  if (tok.length === 2 && tok.every((v) => Number.isInteger(v) && v >= 0 && v < G)) S.token = { r: tok[0], c: tok[1] };
+}
+function writeHash() {
+  const p = new URLSearchParams({ seed: S.seed, a: S.a, b: S.b, block: S.block, step: M.steps[S.step],
+    metric: S.metric, scale: S.scale });
+  if (S.token) p.set("token", `${S.token.r},${S.token.c}`);
+  try { history.replaceState(null, "", "#" + p); } catch { /* some browsers refuse on file:// */ }
+}
+
+const stepNum = () => M.steps[S.step];
+const currentKey = () => M.keys[S.block]?.[String(stepNum())];
+const sideId = (side) => sampleIds[`${side === "a" ? S.a : S.b}|${S.seed}`];
+function currentPair() {   // pairs are stored once per unordered condition pair
+  for (const [x, y] of [[S.a, S.b], [S.b, S.a]]) {
+    const id = `${x}|${y}|${S.seed}`;
+    if (M.pairs[id]) return { id, p: M.pairs[id], cpair: `${x}|${y}` };
+  }
+  return null;
+}
+const blockLabel = (b) => `${b} · ${b[0] === "d" ? "double" : "single"}-stream ${+b.slice(1)}`;
+const metricName = { l2: "L2 distance", cos: "cosine distance" };
+
+// ------------------------------------------------------------------ numbers & colour
+function fmt(v) {
+  if (v == null || !Number.isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a === 0) return "0";
+  if (a >= 1e4) return Math.round(v).toLocaleString("en");
+  if (a >= 100) return v.toFixed(1);
+  if (a >= 1) return v.toFixed(2);
+  if (a >= 0.001) return v.toPrecision(3);
+  return v.toExponential(2);
+}
+const pct = (v) => v == null ? "–" : (100 * v).toFixed(1) + "%";
+function quantiles(values, qs) {
+  const s = Float32Array.from(values).sort();
+  return qs.map((q) => s[Math.min(s.length - 1, Math.round(q * (s.length - 1)))]);
+}
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function ramp(hexes) {   // same piecewise-linear sRGB interpolation as explore.py
+  const st = hexes.map(hexRgb), n = st.length - 1;
+  return (t) => {
+    t = (t > 0 ? Math.min(1, t) : 0) * n;   // NaN (flat map) -> bottom colour
+    const i = Math.min(Math.floor(t), n - 1), f = t - i;
+    return [0, 1, 2].map((k) => Math.round(st[i][k] * (1 - f) + st[i + 1][k] * f));
+  };
+}
+const RAMP = { norm: ramp(M.ramps.norm), diff: ramp(M.ramps.diff) };
+const gradientCss = (hexes) => `linear-gradient(to right, ${hexes.join(", ")})`;
+
+// ------------------------------------------------------------------ drawing
+const off = document.createElement("canvas"); off.width = off.height = G;
+function fitCanvas(cv) {
+  const px = Math.round(cv.clientWidth * (window.devicePixelRatio || 1));
+  if (cv.width !== px) cv.width = cv.height = px;
+  return px;
+}
+function paintTokens(cv, colourAt) {   // one pixel per token, scaled nearest-neighbour
+  const octx = off.getContext("2d"), im = octx.createImageData(G, G);
+  for (let i = 0; i < T; i++) { const c = colourAt(i); im.data[4 * i] = c[0]; im.data[4 * i + 1] = c[1]; im.data[4 * i + 2] = c[2]; im.data[4 * i + 3] = 255; }
+  octx.putImageData(im, 0, 0);
+  const px = fitCanvas(cv), ctx = cv.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, px, px);
+  ctx.drawImage(off, 0, 0, px, px);
+  return ctx;
+}
+function strokeHalo(ctx, dash, width = 1.5) {
+  const d = window.devicePixelRatio || 1;
+  ctx.setLineDash(dash.map((v) => v * d));
+  ctx.lineWidth = (width + 2) * d; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.stroke();
+  ctx.lineWidth = width * d; ctx.strokeStyle = "#fff"; ctx.stroke();
+  ctx.setLineDash([]);
+}
+function drawOutline(ctx, mask, dash) {
+  const cell = ctx.canvas.width / G;
+  ctx.beginPath();
+  for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
+    if (!mask[r * G + c]) continue;
+    const x = c * cell, y = r * cell;
+    if (r === 0 || !mask[(r - 1) * G + c]) { ctx.moveTo(x, y); ctx.lineTo(x + cell, y); }
+    if (r === G - 1 || !mask[(r + 1) * G + c]) { ctx.moveTo(x, y + cell); ctx.lineTo(x + cell, y + cell); }
+    if (c === 0 || !mask[r * G + c - 1]) { ctx.moveTo(x, y); ctx.lineTo(x, y + cell); }
+    if (c === G - 1 || !mask[r * G + c + 1]) { ctx.moveTo(x + cell, y); ctx.lineTo(x + cell, y + cell); }
+  }
+  strokeHalo(ctx, dash);
+}
+function drawOverlays(ctx, sides) {
+  if (S.outline) for (const side of sides) {
+    const m = squares[sideId(side)];
+    if (m) drawOutline(ctx, m, side === "a" ? [] : [5, 4]);
+  }
+  if (S.token) {
+    const cell = ctx.canvas.width / G, pad = Math.max(1, cell * 0.15);
+    ctx.beginPath();
+    ctx.rect(S.token.c * cell - pad, S.token.r * cell - pad, cell + 2 * pad, cell + 2 * pad);
+    strokeHalo(ctx, [], 2);
+  }
+}
+function showMissing(cv, text) {
+  const ctx = cv.getContext("2d"), px = fitCanvas(cv);
+  ctx.clearRect(0, 0, px, px);
+  ctx.fillStyle = "#6e6e6e"; ctx.font = `${12 * (window.devicePixelRatio || 1)}px system-ui`; ctx.textAlign = "center";
+  ctx.fillText(text, px / 2, px / 2);
+}
+
+// Colour scales for the current view. Shared ones come from the manifest.
+function pcaScale(key, id, chunk) {
+  if (S.scale === "shared") return M.pca[key].scale;
+  const v = chunk.samples[id].pca;
+  return [0, 1, 2].map((k) => quantiles(Array.from({ length: T }, (_, i) => Math.abs(v[3 * i + k])), [0.99])[0]);
+}
+function normScale(values) {
+  return S.scale === "shared" ? M.scales.norm[S.block] : quantiles(values, [0.01, 0.99]);
+}
+function diffScale(pair, values) {
+  return S.scale === "shared" ? M.scales.diff[pair.cpair][S.metric][S.block] : quantiles(values, [0.01, 0.99]);
+}
+
+async function drawImagePanel(side) {
+  const cv = $(side === "a" ? "#imgA" : "#imgB"), id = sideId(side);
+  const src = id && M.samples[id].image;
+  const im = src ? await loadImage(src) : null;
+  if (!im) return showMissing(cv, id ? "image missing" : "no sample for this seed");
+  const px = fitCanvas(cv), ctx = cv.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.clearRect(0, 0, px, px);
+  ctx.drawImage(im, 0, 0, px, px);
+  drawOverlays(ctx, [side]);
+}
+
+function drawGrid(key, chunk) {
+  const scales = {};
+  for (const side of ["a", "b"]) {
+    const id = sideId(side), up = side.toUpperCase();
+    const pcaCv = $(`#pca${up}`), normCv = $(`#norm${up}`);
+    if (!id) { showMissing(pcaCv, "no sample for this seed"); showMissing(normCv, "no sample for this seed"); continue; }
+    const d = chunk.samples[id];
+    const ps = scales[`pca${side}`] = pcaScale(key, id, chunk);
+    drawOverlays(paintTokens(pcaCv, (i) => [0, 1, 2].map((k) =>
+      Math.round(255 * Math.min(1, Math.max(0, 0.5 + 0.5 * d.pca[3 * i + k] / ps[k]))))), [side]);
+    const [lo, hi] = scales[`norm${side}`] = normScale(d.norm);
+    drawOverlays(paintTokens(normCv, (i) => RAMP.norm((d.norm[i] - lo) / (hi - lo))), [side]);
+  }
+  renderGridLegends(key, scales);
+}
+
+function renderGridLegends(key, scales) {
+  const info = M.pca[key], local = S.scale === "local";
+  const pcs = [0, 1, 2].map((k) => {
+    const ch = (v) => [0, 1, 2].map((j) => (j === k ? v : 128)).join(",");
+    const ends = local
+      ? `<span>A ±${fmt(scales.pcaa?.[k])}</span><span>B ±${fmt(scales.pcab?.[k])}</span>`
+      : `<span>−${fmt(info.scale[k])}</span><span>0</span><span>+${fmt(info.scale[k])}</span>`;
+    return `<div class="pc">PC${k + 1} → ${["red", "green", "blue"][k]} · <span class="num">${pct(info.explained[k])}</span> of variance
+      <div class="bar" style="background:linear-gradient(to right, rgb(${ch(0)}), rgb(${ch(128)}), rgb(${ch(255)}))"></div>
+      <div class="ends num">${ends}</div></div>`;
+  }).join("");
+  const fitNote = info.n_fit < info.n_tokens
+    ? `<div class="scope">${(info.n_tokens - info.n_fit).toLocaleString("en")} huge-norm tokens left out of the fit (still drawn).</div>` : "";
+  $("#legPca").innerHTML = pcs + `<div class="scope">${local ? "Local: each panel's own 99th percentile of |score|." : "Shared: ±99th percentile of |score| over all samples at this block and step."}</div>` + fitNote;
+  const n = local ? null : M.scales.norm[S.block];
+  const ends = local
+    ? `<div class="num">A: ${fmt(scales.norma?.[0])} – ${fmt(scales.norma?.[1])}</div><div class="num">B: ${fmt(scales.normb?.[0])} – ${fmt(scales.normb?.[1])}</div>`
+    : `<div class="ends num"><span>${fmt(n[0])}</span><span>${fmt((n[0] + n[1]) / 2)}</span><span>${fmt(n[1])}</span></div>`;
+  $("#legNorm").innerHTML = `‖x‖<div class="bar" style="background:${gradientCss(M.ramps.norm)}"></div>
+    ${ends}
+    <div class="scope">${local ? "Local: each panel's own 1st–99th percentile." : `Shared: 1st–99th percentile, block ${esc(S.block)}, all steps and samples. Values beyond are clipped.`}</div>`;
+}
+
+function drawDiff(key, chunk, pair) {
+  const cv = $("#diff");
+  $("#diffTitle").innerHTML = `Difference A vs B · ${esc(metricName[S.metric])} per token`;
+  if (S.a === S.b) { showMissing(cv, "A and B are the same condition"); $("#legDiff").innerHTML = ""; return; }
+  if (!pair) { showMissing(cv, "no seed-matched pair for this seed"); $("#legDiff").innerHTML = ""; return; }
+  const v = chunk.pairs[pair.id][S.metric];
+  const [lo, hi] = diffScale(pair, v);
+  drawOverlays(paintTokens(cv, (i) => RAMP.diff((v[i] - lo) / (hi - lo))), ["a", "b"]);
+  const over = v.reduce((n, x) => n + (x > hi), 0);
+  $("#legDiff").innerHTML = `${esc(metricName[S.metric])} <span class="localtag">⚠ LOCAL SCALE</span>
+    <div class="bar" style="background:${gradientCss(M.ramps.diff)}"></div>
+    <div class="ends num"><span>${fmt(lo)}</span><span>${fmt(lo + (hi - lo) / 4)}</span><span>${fmt((lo + hi) / 2)}</span><span>${fmt(lo + 3 * (hi - lo) / 4)}</span><span>${fmt(hi)}</span></div>
+    <div class="scope">${S.scale === "shared"
+      ? `Shared: 0 to the 99th percentile for ${esc(pair.cpair.replace("|", " vs "))}, block ${esc(S.block)}, every step and seed.`
+      : "Local: this map's own 1st–99th percentile. Not comparable with other steps or seeds."}
+      ${over ? ` ${over} token${over > 1 ? "s" : ""} above the scale, drawn at the top colour.` : ""}</div>`;
+}
+
+// ------------------------------------------------------------------ text panels
+function wordDiff(a, b) {   // longest common subsequence of words; the rest is highlighted
+  const A = a.split(/\s+/), B = b.split(/\s+/);
+  const L = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--)
+    L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const keepA = new Set(), keepB = new Set();
+  for (let i = 0, j = 0; i < A.length && j < B.length;) {
+    if (A[i] === B[j]) { keepA.add(i++); keepB.add(j++); }
+    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  const html = (W, keep) => W.map((w, i) => keep.has(i) ? esc(w) : `<mark>${esc(w)}</mark>`).join(" ");
+  return [html(A, keepA), html(B, keepB)];
+}
+
+function renderPrompts() {
+  const ia = sideId("a"), ib = sideId("b");
+  const pa = ia ? M.samples[ia].prompt : "", pb = ib ? M.samples[ib].prompt : "";
+  const [ha, hb] = ia && ib ? wordDiff(pa, pb) : [esc(pa), esc(pb)];
+  $("#promptA").innerHTML = ia ? ha : `<span class="na">no ${esc(S.a)} sample for seed ${S.seed}</span>`;
+  $("#promptB").innerHTML = ib ? hb : `<span class="na">no ${esc(S.b)} sample for seed ${S.seed}</span>`;
+  $("#headA").textContent = S.a; $("#headB").textContent = S.b;
+  for (const side of ["a", "b"]) {
+    const id = sideId(side), s = id && M.samples[id], cap = $(side === "a" ? "#capA" : "#capB");
+    if (!s) { cap.textContent = ""; continue; }
+    const sq = s.square, bits = [];
+    bits.push(sq.reliable ? `square found (${esc(sq.source)})`
+      : `<span class="warn" title="${esc(sq.problems.join("; "))}">⚠ no reliable square: ${esc(sq.problems.join("; ") || "not found")}</span>`);
+    if (s.object_visible?.visible)
+      bits.push(`<span class="warn">⚠ ${esc(s.object_visible.colour)} visible: ${pct(s.object_visible.fraction)} of pixels</span>`);
+    if (s.filter) bits.push(`filter.py: ${s.filter.compliant === null ? "reference" : s.filter.compliant ? "compliant" : esc(s.filter.reason)}`);
+    cap.innerHTML = bits.join(" · ");
+  }
+}
+
+function renderMeasured(key, chunk, pair) {
+  const el = $("#measured");
+  const info = M.pca[key];
+  const pcaLine = `<dt>PCA explained variance (this block and step)</dt><dd class="num">PC1 ${pct(info.explained[0])} · PC2 ${pct(info.explained[1])} · PC3 ${pct(info.explained[2])}
+    · Σ ${pct(info.explained.reduce((a, b) => a + b, 0))}<br><small>fitted on ${info.n_fit.toLocaleString("en")} of ${info.n_tokens.toLocaleString("en")} tokens from ${Object.keys(M.samples).length} samples</small></dd>`;
+  const head = `<h3>Measured · ${esc(S.block)} · step ${stepNum()} · seed ${S.seed}</h3>`;
+  if (!pair || S.a === S.b) {
+    el.innerHTML = `${head}<dl><dt>Difference</dt><dd class="na">${S.a === S.b ? "Pick two different conditions." : "No seed-matched pair for this seed."}</dd>${pcaLine}</dl>`;
+    return;
+  }
+  const st = pair.p.stats[key];
+  const row = (m) => {
+    const s = st[m], rel = m === "l2" && st.norm_mean ? `<small> = ${pct(s.mean / st.norm_mean)} of mean token norm (${fmt(st.norm_mean)})</small>` : "";
+    return `<dt>Mean ${metricName[m]}, all ${T.toLocaleString("en")} tokens</dt><dd class="num ${m === S.metric ? "selected" : ""}"><span class="big">${fmt(s.mean)}</span>${rel}</dd>`;
+  };
+  const s = st[S.metric];
+  const regions = pair.p.regions;
+  const ratio = regions
+    ? `<dd class="num selected"><span class="big">${fmt(s.ratio)}×</span><br><small>inside ${fmt(s.inside)} (${countBits(regions.inside)} tokens) · outside ${fmt(s.outside)} (${countBits(regions.outside)} tokens)</small></dd>`
+    : `<dd class="na">Not available: ${esc(pair.p.regions_note)}</dd>`;
+  el.innerHTML = `${head}<dl>${row("l2")}${row("cos")}<dt>Inside ÷ outside the square (${metricName[S.metric]})</dt>${ratio}${pcaLine}</dl>`;
+}
+const countBits = (s) => [...s].filter((c) => c === "1").length;
+
+function renderInspector(key, chunk, pair) {
+  const el = $("#inspector");
+  if (!S.token) {
+    el.innerHTML = `<h3>Token inspector</h3><p class="dim">Click any image or map to inspect one token: its grid position, PCA values, norm and difference. Hover for a quick reading. Esc clears.</p>`;
+    return;
+  }
+  const { r, c } = S.token, i = r * G + c, info = M.pca[key];
+  const ps = M.run.size ? M.run.size / G : 16;
+  const vals = (side) => { const id = sideId(side); return id ? chunk.samples[id] : null; };
+  const A = vals("a"), B = vals("b");
+  const cell = (d, f) => `<td>${d ? f(d) : "–"}</td>`;
+  let rows = [0, 1, 2].map((k) => `<tr><td>PC${k + 1}</td>${cell(A, (d) => fmt(d.pca[3 * i + k]))}${cell(B, (d) => fmt(d.pca[3 * i + k]))}</tr>`).join("");
+  rows += `<tr><td>‖x‖</td>${cell(A, (d) => fmt(d.norm[i]))}${cell(B, (d) => fmt(d.norm[i]))}</tr>`;
+  if (info.outlier_norm != null)
+    rows += `<tr><td>in PCA fit</td>${cell(A, (d) => d.norm[i] <= info.outlier_norm ? "yes" : "no, huge norm")}${cell(B, (d) => d.norm[i] <= info.outlier_norm ? "yes" : "no, huge norm")}</tr>`;
+  const inSq = (side) => { const m = squares[sideId(side)]; return m ? (m[i] ? "inside" : "outside") : "no mask"; };
+  rows += `<tr><td>square</td><td>${inSq("a")}</td><td>${inSq("b")}</td></tr>`;
+  if (pair && S.a !== S.b) {
+    const d = chunk.pairs[pair.id];
+    const rank = (v) => { const arr = d[v], x = arr[i]; let n = 0; for (const y of arr) n += y < x; return Math.round(100 * n / T); };
+    rows += `<tr class="sep"><td>L2 ‖a−b‖</td><td colspan="2">${fmt(d.l2[i])} <small>(higher than ${rank("l2")}% of tokens)</small></td></tr>`;
+    rows += `<tr><td>cosine dist.</td><td colspan="2">${fmt(d.cos[i])} <small>(higher than ${rank("cos")}% of tokens)</small></td></tr>`;
+    const reg = pair.p.regions;
+    const where = !reg ? "no inside/outside regions" : reg.inside[i] === "1" ? "counted as inside" : reg.outside[i] === "1" ? "counted as outside" : "edge band (in neither)";
+    rows += `<tr><td>region</td><td colspan="2">${where}</td></tr>`;
+  }
+  el.innerHTML = `<h3>Token inspector</h3>
+    <div class="num"><b>row ${r}, col ${c}</b> <small>(token ${i} of ${T}; pixels x ${c * ps}–${(c + 1) * ps - 1}, y ${r * ps}–${(r + 1) * ps - 1})</small></div>
+    <table><tr><th></th><th><span class="badge">A</span></th><th><span class="badge b">B</span></th></tr>${rows}</table>
+    <p class="dim" style="margin-top:8px">${esc(S.block)} · step ${stepNum()} · seed ${S.seed}</p>`;
+}
+
+function renderInterpretation(pair) {
+  const notes = [];
+  for (const side of ["a", "b"]) {
+    const id = sideId(side), s = id && M.samples[id];
+    if (s?.object_visible?.visible)
+      notes.push(`In ${side.toUpperCase()}, FLUX drew the supposedly hidden ${esc(s.object_shape || "object")}: ${esc(s.object_visible.colour)} covers ${pct(s.object_visible.fraction)} of the final image. Differences inside the square can then come from visible pixels, not hidden geometry.`);
+  }
+  const ids = [sideId("a"), sideId("b")].filter(Boolean);
+  if (ids.some((id) => M.samples[id].square.source === "image heuristic"))
+    notes.push("Square masks here come from a simple colour heuristic on the final image, since <code>scripts/filter.py</code> hasn't been run.");
+  if (S.scale === "local") notes.push("Local colour scale: every panel is stretched to its own range. Use the numbers, not brightness, to compare panels.");
+  const nSeeds = M.seeds.filter((sd) => [[S.a, S.b], [S.b, S.a]].some(([x, y]) => M.pairs[`${x}|${y}|${sd}`])).length;
+  if (S.a !== S.b) notes.push(`This pair of conditions has ${nSeeds} seed${nSeeds === 1 ? "" : "s"} here. Patterns that hold for one seed often don't hold for the next.`);
+  $("#interpret").innerHTML = `<h3>Interpretation: read this before concluding anything</h3>
+    ${notes.length ? `<ul class="dynamic">${notes.map((n) => `<li>${n}</li>`).join("")}</ul><hr style="border:0;border-top:1px solid var(--hair);margin:10px 0">` : ""}
+    <ul class="static">
+      <li><b>Different prompts are expected to change activations.</b> The text reaches every image token through attention, so a nonzero difference is the default, not a finding.</li>
+      <li><b>A difference concentrated in the square is not proof of hidden geometry.</b> The square is where the prompt's subject is drawn, so prompt changes may land there for many reasons.</li>
+      <li><b>PCA can discard meaningful information.</b> Three high-variance directions are a summary; a small, important difference may live in directions PCA drops.</li>
+      <li><b>Two seeds are enough to explore, not to conclude.</b> Treat anything here as a question for a larger run with the probes in <code>scripts/probe.py</code>.</li>
+      <li><b>The square outline comes from the final image.</b> At early denoising steps the layout may not be settled, so the outline need not match where anything is at that step.</li>
+    </ul>`;
+}
+
+// ------------------------------------------------------------------ chart
+const SERIES = [
+  { k: "mean", label: "all tokens", colour: "var(--s1)", dash: "" },
+  { k: "inside", label: "inside square", colour: "var(--s2)", dash: "6 4" },
+  { k: "outside", label: "outside square", colour: "var(--s3)", dash: "2 3" },
+];
+function chartData() {
+  const pairs = M.seeds.map((seed) => {
+    for (const [x, y] of [[S.a, S.b], [S.b, S.a]]) if (M.pairs[`${x}|${y}|${seed}`]) return { seed, p: M.pairs[`${x}|${y}|${seed}`] };
+    return null;
+  }).filter(Boolean);
+  return pairs.map(({ seed, p }) => ({
+    seed, hasRegions: !!p.regions,
+    points: M.steps.map((step) => {
+      const key = M.keys[S.block]?.[String(step)], st = key && p.stats[key]?.[S.metric];
+      return st ? { step, mean: st.mean, inside: st.inside, outside: st.outside } : null;
+    }).filter(Boolean),
+  }));
+}
+function niceTicks(max) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, i) => i * step);
+}
+function renderChart() {
+  const svg = $("#chart"), W = Math.round(svg.getBoundingClientRect().width) || 480, H = 230, m = { l: 54, r: 96, t: 10, b: 34 };
+  $("#chartTitle").textContent = `Mean ${metricName[S.metric]} across denoising steps · ${blockLabel(S.block)}`;
+  const data = S.a === S.b ? [] : chartData();
+  $("#chartTable").closest("details").hidden = !data.length;
+  if (!data.length) { svg.innerHTML = `<text x="${m.l}" y="40">${S.a === S.b ? "Pick two different conditions." : "No seed-matched pairs."}</text>`; $("#chartLegend").innerHTML = ""; $("#chartTable").innerHTML = ""; return; }
+  const cur = data.find((d) => d.seed === S.seed), others = data.filter((d) => d !== cur);
+  const maxY = Math.max(...data.flatMap((d) => d.points.flatMap((p) => [p.mean, p.inside ?? 0, p.outside ?? 0])));
+  const ticks = niceTicks(maxY), top = ticks[ticks.length - 1];
+  const digits = Math.max(0, -Math.floor(Math.log10(ticks[1] || 1)) + 1);
+  const tickFmt = (t) => t.toLocaleString("en", { maximumFractionDigits: digits });
+  const lastStep = Math.max((M.run.total_steps ?? 1) - 1, ...M.steps);
+  const x = (s) => m.l + (s / lastStep) * (W - m.l - m.r), y = (v) => H - m.b - (v / top) * (H - m.t - m.b);
+  const path = (pts, k) => pts.filter((p) => p[k] != null).map((p, i) => `${i ? "L" : "M"}${x(p.step).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
+  let g = `<g class="grid">${ticks.map((t) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${tickFmt(t)}</text>`).join("")}</g>`;
+  g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}"/>`;
+  g += M.steps.map((s) => `<text x="${x(s)}" y="${H - m.b + 15}" text-anchor="middle">${s}</text>`).join("");
+  g += `<text x="${m.l}" y="${H - 3}">denoising step (0 = pure noise, ${lastStep} = last) →</text>`;
+  g += `<line x1="${x(stepNum())}" x2="${x(stepNum())}" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink-3)" stroke-width="1"/>`;
+  for (const d of others) g += `<path d="${path(d.points, "mean")}" fill="none" stroke="var(--ink-2)" stroke-opacity=".5" stroke-width="1.5"/>`;
+  const ends = [];
+  if (cur) for (const s of SERIES) {
+    if (s.k !== "mean" && !cur.hasRegions) continue;
+    g += `<path d="${path(cur.points, s.k)}" fill="none" stroke="${s.colour}" stroke-width="2" stroke-dasharray="${s.dash}"/>`;
+    g += cur.points.filter((p) => p[s.k] != null).map((p) => `<circle cx="${x(p.step)}" cy="${y(p[s.k])}" r="${p.step === stepNum() ? 5 : 3.5}" fill="${s.colour}" stroke="var(--page)" stroke-width="2"/>`).join("");
+    const last = cur.points[cur.points.length - 1];
+    if (last?.[s.k] != null) ends.push({ y: y(last[s.k]), x: x(last.step), label: s.label });
+  }
+  ends.sort((a, b) => a.y - b.y);   // keep direct labels at least 13px apart
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 13);
+  g += ends.map((e) => `<text x="${e.x + 8}" y="${e.y + 4}" style="fill:var(--ink)">${e.label}</text>`).join("");
+  g += `<line id="hoverLine" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink)" stroke-opacity=".5" visibility="hidden"/>`;
+  g += `<rect id="hoverZone" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" style="cursor:pointer"/>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+
+  const swatch = (colour, dash, op = 1) => `<svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="${colour}" stroke-opacity="${op}" stroke-width="2" stroke-dasharray="${dash}"/></svg>`;
+  $("#chartLegend").innerHTML = SERIES.filter((s) => s.k === "mean" || cur?.hasRegions).map((s) => `<span>${swatch(s.colour, s.dash)}${s.label} (seed ${S.seed})</span>`).join("")
+    + (others.length ? `<span>${swatch("var(--ink-2)", "", .5)}all tokens, seed ${others.map((d) => d.seed).join(", ")}</span>` : "")
+    + (cur && !cur.hasRegions ? `<span class="na">no inside/outside: ${esc(cur && M.pairs[currentPair()?.id]?.regions_note || "")}</span>` : "");
+
+  // hover: nearest captured step; click: jump there
+  const zone = $("#hoverZone"), line = $("#hoverLine"), tip = $("#tip");
+  const nearest = (ev) => {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const sx = pt.matrixTransform(svg.getScreenCTM().inverse()).x;
+    return M.steps.reduce((best, s, i) => Math.abs(x(s) - sx) < Math.abs(x(M.steps[best]) - sx) ? i : best, 0);
+  };
+  zone.onmousemove = (ev) => {
+    const i = nearest(ev), s = M.steps[i];
+    line.setAttribute("x1", x(s)); line.setAttribute("x2", x(s)); line.setAttribute("visibility", "visible");
+    const lines = data.map((d) => { const p = d.points.find((q) => q.step === s); if (!p) return "";
+      const extra = d.hasRegions ? ` · in ${fmt(p.inside)} · out ${fmt(p.outside)}` : "";
+      return `<div>${d.seed === S.seed ? "<b>" : ""}seed ${d.seed}: ${fmt(p.mean)}${extra}${d.seed === S.seed ? "</b>" : ""}</div>`; }).join("");
+    showTip(ev, `<div>step ${s} · click to view</div>${lines}`);
+  };
+  zone.onmouseleave = () => { line.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
+  zone.onclick = (ev) => { S.step = nearest(ev); render(); };
+
+  const head = data.map((d) => `<th>seed ${d.seed} all</th>${d.hasRegions ? `<th>inside</th><th>outside</th><th>ratio</th>` : ""}`).join("");
+  const body = M.steps.map((s) => `<tr><td>${s}</td>${data.map((d) => { const p = d.points.find((q) => q.step === s);
+    return `<td>${fmt(p?.mean)}</td>${d.hasRegions ? `<td>${fmt(p?.inside)}</td><td>${fmt(p?.outside)}</td><td>${fmt(p && p.inside / p.outside)}</td>` : ""}`; }).join("")}</tr>`).join("");
+  $("#chartTable").innerHTML = `<table><tr><th>step</th>${head}</tr>${body}</table>`;
+}
+
+// ------------------------------------------------------------------ hover & click on maps
+function showTip(ev, html) {
+  const tip = $("#tip");
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth;
+  tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - w - 8) + "px";
+  tip.style.top = ev.clientY + 14 + "px";
+}
+function tokenAt(cv, ev) {
+  const r = cv.getBoundingClientRect();
+  const clamp = (v) => Math.min(G - 1, Math.max(0, Math.floor(v * G)));
+  return { r: clamp((ev.clientY - r.top) / r.height), c: clamp((ev.clientX - r.left) / r.width) };
+}
+function hoverText(cv, t) {
+  const key = currentKey(), chunk = chunks[key], i = t.r * G + t.c;
+  const where = `row ${t.r}, col ${t.c}`;
+  if (!chunk) return where;
+  const kind = cv.dataset.kind, id = sideId(cv.dataset.side);
+  if (kind === "pca" && id) { const v = chunk.samples[id].pca; return `${where} · PC ${fmt(v[3 * i])}, ${fmt(v[3 * i + 1])}, ${fmt(v[3 * i + 2])}`; }
+  if (kind === "norm" && id) return `${where} · ‖x‖ ${fmt(chunk.samples[id].norm[i])}`;
+  if (kind === "diff") { const p = currentPair(); if (p && S.a !== S.b) return `${where} · ${metricName[S.metric]} ${fmt(chunk.pairs[p.id][S.metric][i])}`; }
+  return where;
+}
+for (const cv of document.querySelectorAll("canvas.map")) {
+  cv.addEventListener("mousemove", (ev) => showTip(ev, hoverText(cv, tokenAt(cv, ev))));
+  cv.addEventListener("mouseleave", () => { $("#tip").style.display = "none"; });
+  cv.addEventListener("click", (ev) => {
+    const t = tokenAt(cv, ev);
+    S.token = S.token && S.token.r === t.r && S.token.c === t.c ? null : t;
+    render();
+  });
+}
+
+// ------------------------------------------------------------------ controls
+function fillSelect(sel, options, value) {
+  sel.innerHTML = options.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+  sel.value = value;
+}
+function syncControls() {
+  $("#seed").value = S.seed; $("#condA").value = S.a; $("#condB").value = S.b; $("#block").value = S.block;
+  $("#step").value = S.step;
+  $("#stepLabel").textContent = `step ${stepNum()} of ${M.run.total_steps ?? "?"}`;
+  for (const [i, el] of [...$("#ticks").children].entries()) el.classList.toggle("on", i === S.step);
+  for (const id of ["metric", "scale"]) for (const b of $(`#${id}`).children) b.setAttribute("aria-pressed", String(b.dataset.v === S[id]));
+  document.body.classList.toggle("local", S.scale === "local");
+}
+function setupControls() {
+  fillSelect($("#seed"), M.seeds.map((s) => [s, `seed ${s}`]), S.seed);
+  fillSelect($("#condA"), M.conditions.map((c) => [c, c]), S.a);
+  fillSelect($("#condB"), M.conditions.map((c) => [c, c]), S.b);
+  fillSelect($("#block"), M.blocks.map((b) => [b, blockLabel(b)]), S.block);
+  $("#step").max = M.steps.length - 1;
+  $("#ticks").innerHTML = M.steps.map((s) => `<span>${s}</span>`).join("");
+  $("#seed").onchange = (e) => { S.seed = +e.target.value; render(); };
+  $("#condA").onchange = (e) => { S.a = e.target.value; render(); };
+  $("#condB").onchange = (e) => { S.b = e.target.value; render(); };
+  $("#block").onchange = (e) => { S.block = e.target.value; render(); };
+  $("#step").oninput = (e) => { S.step = +e.target.value; render(); };
+  $("#outline").onchange = (e) => { S.outline = e.target.checked; render(); };
+  for (const id of ["metric", "scale"]) for (const b of $(`#${id}`).children) b.onclick = () => { S[id] = b.dataset.v; render(); };
+  $("#play").onclick = togglePlay;
+  for (const q of document.querySelectorAll(".q")) q.onclick = () => {
+    const d = document.getElementById(q.dataset.help); d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("select, input[type=range]")) return;   // these use arrow keys themselves
+    if (e.key === " " && e.target.closest("button, summary, input")) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      S.step = (S.step + (e.key === "ArrowRight" ? 1 : -1) + M.steps.length) % M.steps.length; render(); e.preventDefault();
+    } else if (e.key === " ") { togglePlay(); e.preventDefault(); }
+    else if (e.key === "Escape" && S.token) { S.token = null; render(); }
+  });
+  let resizeTimer;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 100); });
+}
+let player = null;
+function togglePlay() {
+  if (player) { clearInterval(player); player = null; $("#play").textContent = "▶"; return; }
+  $("#play").textContent = "❚❚";
+  player = setInterval(() => { S.step = (S.step + 1) % M.steps.length; render(); }, 900);
+}
+
+// ------------------------------------------------------------------ main render
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
+  document.documentElement.style.setProperty("--controls-h", $(".controls").offsetHeight + "px");
+  syncControls(); writeHash(); renderPrompts();
+  const pair = currentPair(), key = currentKey();
+  drawImagePanel("a"); drawImagePanel("b");
+  const err = $("#error");
+  if (!key) { err.hidden = false; err.textContent = `${S.block} was not captured at step ${stepNum()}.`; return; }
+  let chunk;
+  try { chunk = await loadChunk(key); } catch (e) { err.hidden = false; err.textContent = e.message; return; }
+  if (seq !== renderSeq) return;   // a newer render has started
+  err.hidden = true;
+  drawGrid(key, chunk);
+  drawDiff(key, chunk, pair);
+  renderMeasured(key, chunk, pair);
+  renderInspector(key, chunk, pair);
+  renderInterpretation(pair);
+  renderChart();
+  for (const s of M.steps) { const k = M.keys[S.block]?.[String(s)]; if (k) loadChunk(k).catch(() => {}); }   // smooth playback
+}
+
+const r = M.run;
+$("#runInfo").textContent = [r.name, r.model, r.size && `${r.size}px → ${G}×${G} tokens`,
+  r.proj_dim ? `${r.feature_dim}-d random projection` : `full ${r.feature_dim}-d activations`,
+  `${Object.keys(M.samples).length} samples (${M.conditions.length} conditions × ${M.seeds.length} seeds)`,
+  `steps ${M.steps.join(", ")} of ${r.total_steps ?? "?"}`].filter(Boolean).join(" · ");
+readHash();
+setupControls();
+render();
+</script>
+</body>
+</html>

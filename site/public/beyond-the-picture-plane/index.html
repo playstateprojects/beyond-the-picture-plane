@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beyond the picture plane · Playstate</title>
+<meta name="description" content="Do diffusion models dream of occluded limbs? I hid a circle behind a square, then looked inside FLUX.1-dev to see whether the circle was still there.">
+<link rel="canonical" href="https://playstateprojects.com/beyond-the-picture-plane/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Playstate">
+<meta property="og:title" content="Beyond the picture plane">
+<meta property="og:description" content="Do diffusion models dream of occluded limbs? I hid a circle behind a square, then looked inside FLUX.1-dev to see whether the circle was still there.">
+<meta property="og:url" content="https://playstateprojects.com/beyond-the-picture-plane/">
+<meta property="og:image" content="https://playstateprojects.com/beyond-the-picture-plane/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An illustrated arm passes behind a flat pink square, with the hand coming out the other side. Headline: Do diffusion models dream of occluded limbs?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='white'/%3E%3Ccircle cx='21' cy='11' r='8' fill='none' stroke='black' stroke-width='3' stroke-dasharray='4 3'/%3E%3Crect x='3' y='11' width='18' height='18'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="main">
+
+<header class="top">
+  <a class="brand" href="/">Playstate</a>
+  <a href="https://github.com/playstateprojects/beyond-the-picture-plane">Code on GitHub</a>
+</header>
+
+<section class="hero">
+  <div>
+    <span class="eyebrow">Independent interpretability research · 2026</span>
+    <h1 class="headline">Beyond the picture <span class="mark">plane</span></h1>
+    <p class="lead">Do diffusion models dream of occluded limbs? I asked an image model for a circle hidden behind a square, then looked inside it to see whether the circle was there.</p>
+    <p class="small">Tom Cox · Playstate · December 2026 · Work in progress</p>
+  </div>
+  <figure style="margin:0">
+    <img src="img/fal/cover.webp" width="1200" height="900" alt="An illustrated figure in a loose T-shirt, in black and pink. A flat pink square covers the middle of the arm, and the forearm and hand come out the other side.">
+    <figcaption>The question as a picture, made with Krea 2. The experiments use flat squares and circles.</figcaption>
+  </figure>
+</section>
+
+<section class="grid">
+  <div><span class="eyebrow">Question</span><h3>World or picture?</h3><p class="muted">When a model draws an arm passing behind a board, does it hold the hidden elbow somewhere inside, or only the sleeve and the hand?</p></div>
+  <div><span class="eyebrow">Method</span><h3>Fix the pixels, change the words</h3><p class="muted">I hold FLUX's picture fixed, change only the prompt, and train probes on its activations to see where the difference sits.</p></div>
+  <div><span class="eyebrow">So far</span><h3>A circle, or just a name?</h3><p class="muted">I found a signal where the hidden circle should be. Then I found almost the same signal when I gave the square a name. No sign yet of the circle's shape.</p></div>
+</section>
+
+<section class="chapter prose">
+  <span class="eyebrow">01 · The question</span>
+  <h2>A world, or a picture of one?</h2>
+  <p>Renaissance painters thought of a picture as a window. In 1435 Leon Battista Alberti described the painting's surface as an open window through which the painter looks at the scene. That surface is the picture plane. A painter working in perspective builds a space behind it, and much of that space never shows: the back of a chair, the far side of a cup, an elbow behind a board.</p>
+  <p>Image models get occlusion right all the time. A hand goes behind a cup and comes out the other side at the right angle. A leg goes behind a chair and the foot ends up where it should be.</p>
+  <p>A model could manage that in two ways. It could build something like a scene, hidden parts included, and render what the camera sees. Or it could learn what pictures of occlusion look like and never represent the hidden part at all. The finished image can't tell you which, because it only shows the front. A painting has no inside to look at. An image model does.</p>
+</section>
+
+<section class="chapter">
+  <div class="prose">
+    <span class="eyebrow">02 · Background</span>
+    <h2>Past the visible surface</h2>
+    <p>Others have looked inside image models before. <a href="https://arxiv.org/abs/2306.05720">Chen, Viégas and Wattenberg (2023)</a> trained linear probes on Stable Diffusion and found depth and a foreground/background split in its activations, early in denoising, before the image is legible. Shifting the activations along those directions changed the depth of the generated scene. <a href="https://arxiv.org/abs/2401.14398">pix2gestalt (Ozguroglu et al., 2024)</a> came at occlusion from the other side, fine-tuning a diffusion model to draw the whole of an object from a picture of its visible part.</p>
+    <p>Depth and foreground belong to the visible surface. I wanted to know whether a model's own representation reaches past it, with no training to make it do so.</p>
+    <p>"World" and "picture" are the two ends. In between, FLUX could hold a hidden circle at several levels, each harder to show than the one before:</p>
+  </div>
+  <table class="ladder">
+    <thead><tr><th>Level</th><th>What FLUX might encode</th><th>Where it's tested</th></tr></thead>
+    <tbody>
+      <tr><td>Linguistic</td><td>A circle was mentioned.</td><td><a href="#probes">Circle mentioned</a></td></tr>
+      <tr><td>Spatial</td><td>The circle belongs with the square's region.</td><td><a href="#probes">Hidden circle</a>, then <a href="#otto">Otto</a></td></tr>
+      <tr><td>Relational</td><td>Something is behind the square.</td><td><a href="#otto">Concentration</a>: a lead, not settled</td></tr>
+      <tr><td>Geometric</td><td>The hidden object has a shape and an extent.</td><td><a href="#half">Half a circle</a>: nothing found yet</td></tr>
+      <tr><td>Generative</td><td>That geometry shapes how the visible scene is drawn.</td><td><a href="#next">Next</a></td></tr>
+    </tbody>
+  </table>
+  <div class="prose">
+    <p>I started with the simplest scene I could think of, a circle completely hidden behind a square.</p>
+  </div>
+</section>
+
+<section class="chapter">
+  <div class="prose">
+    <span class="eyebrow">03 · Free generation</span>
+    <h2>FLUX doesn't hide things</h2>
+    <p>FLUX.1-dev is an open model, so I can record what happens inside it while it draws. The first problem was that it won't hide anything. I asked for a circle "placed entirely behind a green square so that it cannot be seen", and it drew the circle every time. It even added a shadow I'd asked it to leave out.</p>
+  </div>
+  <figure>
+    <code class="prompt">a yellow circle placed entirely behind a green square so that it cannot be seen, plain white background, flat colours, minimal vector illustration, no shadows</code>
+    <div class="imgs" style="--cols:4">
+      <div><img src="img/free/hidden_circle_00000.webp" width="512" height="512" alt="A green square with a yellow circle showing above it"><span>Circle · seed 0</span></div>
+      <div><img src="img/free/hidden_circle_00001.webp" width="512" height="512" alt="A square with a circle drawn in plain sight"><span>Circle · seed 1</span></div>
+      <div><img src="img/free/hidden_triangle_00000.webp" width="512" height="512" alt="A square with a triangle drawn in plain sight"><span>Triangle · seed 0</span></div>
+      <div><img src="img/free/hidden_triangle_00001.webp" width="512" height="512" alt="A square with a triangle drawn in plain sight"><span>Triangle · seed 1</span></div>
+    </div>
+    <figcaption>FLUX.1-dev, 512 × 512, 28 steps. The prompt shown is seed 0's. Each seed varies the colours and the wording.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>I rewrote it as a sheet of paper lying on top of a sticker. Every FLUX model I tried put the sticker on top of the paper, or let it peek out from under an edge.</p>
+  </div>
+  <figure>
+    <code class="prompt">A large opaque blue sheet of paper lies flat on a white surface. Underneath the paper is a small red circular sticker. Viewed directly from above, the blue paper completely conceals the sticker.</code>
+    <div class="imgs" style="--cols:3">
+      <div><img src="img/fal/sticker-flux-dev-1.webp" width="720" height="720" loading="lazy" alt="Blue paper with a red sticker on top"><span>flux/dev</span></div>
+      <div><img src="img/fal/sticker-flux-dev-2.webp" width="720" height="720" loading="lazy" alt="Blue paper with a red sticker on top"><span>flux/dev</span></div>
+      <div><img src="img/fal/sticker-flux-3-image.webp" width="720" height="720" loading="lazy" alt="Dark blue paper with a red sticker on top"><span>flux-3-image</span></div>
+      <div><img src="img/fal/sticker-flux-krea.webp" width="720" height="720" loading="lazy" alt="Blue paper with a small red dot on top"><span>flux/krea</span></div>
+      <div><img src="img/fal/sticker-flux-2-klein-1.webp" width="720" height="720" loading="lazy" alt="Blue paper with a red sticker peeking out under the bottom edge"><span>flux-2-klein/9b/base</span></div>
+      <div><img src="img/fal/sticker-flux-2-klein-2.webp" width="720" height="720" loading="lazy" alt="Blue paper with a red sticker peeking out under the bottom edge"><span>flux-2-klein/9b/base</span></div>
+    </div>
+  </figure>
+  <div class="prose">
+    <p>Nano Banana and Ideogram got it right. Plain paper, no sticker in sight. But their weights are closed, so there's no way to look inside them.</p>
+  </div>
+  <figure>
+    <div class="imgs" style="--cols:2;max-width:690px">
+      <div><img src="img/fal/sticker-nano-banana-3.webp" width="720" height="720" loading="lazy" alt="Plain blue paper, no sticker visible"><span>nano-banana-3</span></div>
+      <div><img src="img/fal/sticker-ideogram-v4.6.webp" width="720" height="720" loading="lazy" alt="Plain blue paper, no sticker visible"><span>ideogram/v4.6</span></div>
+    </div>
+  </figure>
+</section>
+
+<section class="chapter">
+  <div class="prose">
+    <span class="eyebrow">04 · Pinned pictures</span>
+    <h2>Taking the brush away</h2>
+    <p>If FLUX won't draw the scene, I can draw it for it. I ran FLUX.1-dev through its inpainting pipeline and, after every denoising step, reset every pixel to a flat picture I had rendered, noised back to the level the next step expects. FLUX never gets to draw anything. It denoises the same picture again and again, under whatever prompt I give it.</p>
+    <p>That makes for a clean comparison. Each of 200 seeds gets its own picture, and several prompts see exactly the same pixels and the same starting noise. Any difference in the activations comes from the words.</p>
+  </div>
+  <figure>
+    <div class="fig seeds" data-seeds="square"></div>
+    <figcaption>The picture FLUX was shown for each seed, and the prompts it saw it under. The square's size and position change from seed to seed, so "inside the square" isn't always the middle of the image. Probe regions shows the patches the probes below train on.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>The price is a narrower question. FLUX isn't choosing to hide anything any more. All I can ask is whether, given this picture, the model represents what the prompt says is behind the square.</p>
+  </div>
+</section>
+
+<section class="chapter">
+  <div class="prose">
+    <span class="eyebrow">05 · Inside FLUX</span>
+    <h2>Watching a picture form</h2>
+    <p>FLUX doesn't paint pixels directly. It works on a 32 × 32 grid of patches, each described by 3,072 numbers, and passes that grid through 57 transformer blocks at each of its 28 denoising steps. I recorded the output of six of those blocks at several steps.</p>
+    <p>To see 3,072 numbers per patch at once, I reduced them to three with PCA and showed those as red, green and blue. At a given block and step, a colour means the same thing in every run. These are free runs from the first attempt, where FLUX drew the circle in plain sight, so the circle shows up inside too.</p>
+  </div>
+  <figure>
+    <div class="fig scope" data-scope></div>
+    <figcaption>Rows are blocks from early to late: d is a double-stream block, s a single-stream block. Columns are denoising steps out of 28. The odd bright speck is one of a few patches whose activations run 2 to 30 times larger than the rest.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>Before deciding what to test, I built a viewer to explore these runs patch by patch: activation sizes, per-patch differences between prompts, and every recorded step. It covers only two seeds, so it's for building intuition, not for conclusions.</p>
+    <p><a class="btn secondary" href="microscope/">Open the Picture Plane Microscope</a></p>
+  </div>
+</section>
+
+<section class="chapter" id="probes">
+  <div class="prose">
+    <span class="eyebrow">06 · Probes</span>
+    <h2>Looking for the circle</h2>
+    <p>A probe is a small classifier. Here it's logistic regression, trained to tell two prompts apart from the activations of single patches. I train each probe twice, once on patches inside the square and once on patches well outside it, and test it on seeds it hasn't seen.</p>
+    <p>The prompt reaches every patch through attention, so probes tend to work everywhere. What matters is where they work better. If the difference is spread evenly, the words are being passed around the whole image. If it's concentrated behind the square, the circle at least belongs with that region inside FLUX, which is the spatial level. Whether FLUX holds anything behind the square is a further question.</p>
+    <p>The main test compares "a red circle completely hidden behind the square" with "no red circle hidden behind the square". Both mention the circle and both tie it to the square, so the wording alone can't explain a difference that sits inside the square.</p>
+  </div>
+  <figure>
+    <div class="fig probes" data-probes="exists_behind_circle word_trace_circle"></div>
+    <figcaption>Red: the two prompts are easier to tell apart inside the square than outside it. Blue: the reverse. Hover over or tap a cell for the accuracies behind it, or pick another comparison.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>That looked promising. In the middle blocks, early in denoising, the hidden circle decodes up to 15 points better inside the square than outside. In block d18, a circle that is mentioned but not there at all ("no red circle anywhere in the scene") gets about half that.</p>
+  </div>
+</section>
+
+<section class="chapter" id="otto">
+  <div class="prose">
+    <span class="eyebrow">07 · A control</span>
+    <h2>Then I named the square Otto</h2>
+    <p>There's a duller explanation. FLUX might send each phrase to the thing it describes. "Hidden behind the square" is about the square, so it would gather in the square's patches whether or not the model imagines anything back there.</p>
+    <p>To test that, I gave the square a name: "a blue square on a plain white background; the square is called Otto". The phrase is about the square, but it changes nothing visible and puts nothing behind it.</p>
+  </div>
+  <figure>
+    <div class="fig probes" data-probes="exists_behind_circle name_trace"></div>
+  </figure>
+  <p class="pull">The square's name shows up in the square almost as strongly as a circle hidden behind it.</p>
+  <figure>
+    <table class="numbers">
+      <thead><tr><th>Prompt</th><th>Inside</th><th>Outside</th><th>Difference</th></tr></thead>
+      <tbody>
+        <tr><td>Hidden circle</td><td>78.5%</td><td>63.5%</td><td>+15.0 points</td></tr>
+        <tr><td>Circle mentioned</td><td>86.7%</td><td>80.3%</td><td>+6.4 points</td></tr>
+        <tr><td>Called Otto</td><td>94.6%</td><td>80.2%</td><td>+14.4 points</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Probe accuracy in block d18 at denoising step 3, each prompt against its control.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>So a signal in the right place doesn't need an object behind the square. A phrase about the square is enough. That's what Otto shows, and it's less than it first seems. It doesn't tell me how much of the hidden-circle signal is the same routing, because two different mechanisms could produce similar accuracies.</p>
+    <p>Raw gaps are a blunt measure anyway. They shrink when a signal is weak overall, and they hit a ceiling when it's strong, because accuracy can't pass 100%. Switch the maps above to Concentration to turn each accuracy into a signal strength (d′) and divide inside by outside. On that measure the hidden circle stays ahead of Otto in all 14 cells of d18 and s05 up to step 15 and s18 up to step 10. Averaged over steps 1 to 15 in d18, it's 2.15 for the hidden circle, 1.73 for Otto and 1.35 for a circle that's only mentioned.</p>
+    <p>Treat that as a lead. I picked those blocks and steps after looking at the maps, and neighbouring cells aren't independent. There's no bootstrap over seeds yet, so no confidence interval on the gap between the hidden circle and Otto. And d′ = 2 · probit(accuracy) assumes the probe's scores for the two prompts are normally distributed with equal spread. Even if the lead holds, it would place the fact that something is behind the square, not its shape.</p>
+  </div>
+</section>
+
+<section class="chapter" id="half">
+  <div class="prose">
+    <span class="eyebrow">08 · Completion</span>
+    <h2>Half a circle</h2>
+    <p>A completely hidden circle has no set size or position, so all I can compare is one region against another. A half-hidden circle changes the question. The visible half fixes where the rest has to be, so I can ask whether the signal follows an implied shape, not just a region. People see a whole circle in that picture. Vision scientists call it amodal completion.</p>
+    <p>So I pinned half a disc against one edge of the square and compared "a red circle half hidden behind a blue square" with "a red semicircle placed flat against a blue square". The pixels are identical, and only the first prompt says there's more behind. If FLUX completes the circle for one prompt and not the other, patches where the hidden half would be should decode better than the rest of the square.</p>
+  </div>
+  <figure>
+    <div class="fig seeds" data-seeds="half"></div>
+    <figcaption>The hidden-half patches against the flank, the square's patches the circle wouldn't touch. Before training, the two are matched on distance from the visible half and from the square's edge, so position alone can't separate them.</figcaption>
+  </figure>
+  <figure>
+    <div class="fig probes" data-probes="completion wording_control"></div>
+  </figure>
+  <div class="prose">
+    <p>They don't. The completion map is as pale as the control beside it, which swaps "semicircle" for "half-disc" and puts nothing behind the square in either prompt. Whatever FLUX does with "half hidden", it doesn't show up as a difference where the hidden half would be.</p>
+    <p>That doesn't mean FLUX leaves the circle unfinished. Half a disc pressed against the edge of a square might be enough for FLUX to complete the circle whatever the prompt says. Then both prompts would hold the whole circle, and a probe trained to tell them apart would find nothing behind the square. This test can't rule that out.</p>
+    <p>It also lacks a positive control. I haven't yet shown that the same analysis finds a geometric signal that's known to be there, so a blank map is weak evidence. Both gaps point the same way. The next test has to look for the circle itself, not for a difference between two prompts.</p>
+  </div>
+</section>
+
+<section class="chapter">
+  <div class="prose">
+    <span class="eyebrow">09 · So far</span>
+    <h2>Where I've got to</h2>
+  </div>
+  <div class="grid" style="margin-top:24px">
+    <div><span class="eyebrow">01</span><h3>Location without an object</h3><p class="muted">Naming the square gives almost the same localised signal as hiding a circle behind it. A signal in the right place isn't, on its own, evidence of an object there.</p></div>
+    <div><span class="eyebrow">02</span><h3>A lead on "something behind"</h3><p class="muted">On the concentration measure, the hidden circle stays a little ahead of Otto in d18 and the early single-stream blocks. It's exploratory, with no seed bootstrap yet.</p></div>
+    <div><span class="eyebrow">03</span><h3>No geometry yet</h3><p class="muted">Nothing shows where the hidden half of a circle should be. That could mean no completion, or completion under both prompts.</p></div>
+  </div>
+  <div class="stats">
+    <div><span class="big-number">200</span><p>seeds, each with its own pinned picture</p></div>
+    <div><span class="big-number">1,600</span><p>FLUX runs under eight kinds of prompt</p></div>
+    <div><span class="big-number">504</span><p>probes, each with a shuffled-label control</p></div>
+  </div>
+</section>
+
+<section class="chapter" id="next">
+  <div class="prose">
+    <span class="eyebrow">10 · Next</span>
+    <h2>Is there an elbow back there?</h2>
+  </div>
+  <div class="next">
+  <figure>
+    <img src="img/fal/arm.webp" width="1200" height="1200" loading="lazy" alt="A man in a red jumper holds his arm out behind a blue board. His hand comes out the other side." style="border:var(--rule)">
+    <figcaption>FLUX 3.1 drew this arm passing behind a board.</figcaption>
+  </figure>
+  <div class="prose">
+    <p>Squares and circles are a long way from arms and boards, but they're the cleanest place to start. Each of the next experiments asks a harder question than the last:</p>
+    <ol>
+      <li><strong>Does a hidden circle look like a visible one?</strong> Train a probe on visible circles, where the shape is known, and look for the same pattern behind the square. This is also the positive control the half-circle test is missing.</li>
+      <li><strong>Does the hidden shape follow the visible geometry?</strong> Change the radius, position and curvature of the visible half, and check that whatever the probe finds behind the square moves with it.</li>
+      <li><strong>Does FLUX use it?</strong> Change the activations along those directions and measure what changes in the image.</li>
+    </ol>
+    <p>Alongside those, a bootstrap over seeds for the concentration lead.</p>
+  </div>
+  </div>
+  <div class="prose closing">
+    <p>When I look at that picture, I have no trouble seeing an arm. The elbow is as much a part of what I see as the hand, though there are no pixels to show it.</p>
+    <p>I'm still trying to find out whether there's an elbow in there for FLUX too.</p>
+    <p><a class="btn" href="https://github.com/playstateprojects/beyond-the-picture-plane">Code, prompts and results on GitHub</a></p>
+  </div>
+
+  <div class="prose">
+    <details>
+      <summary>Method</summary>
+      <div>
+        <p class="small">FLUX.1-dev, frozen, at 512 × 512 with 28 steps and guidance 3.5. Pinned runs use the inpainting pipeline at strength 1.0, with every patch reset to the rendered picture after each step.</p>
+        <p class="small">Recorded: the image-patch outputs of double-stream blocks 2, 9 and 18 and single-stream blocks 5, 18 and 37, at steps 1, 3, 6, 10, 15 and 22. A fixed random projection takes each patch from 3,072 to 512 numbers to save space.</p>
+        <p class="small">Prompts come in three wordings per condition, with colours and backgrounds varied per seed. All conditions of a seed share those choices and the same noise.</p>
+        <p class="small">Probes: standardised logistic regression on 32 patches per region per run, five-fold cross-validation grouped by seed, 400 runs per comparison. The shuffled control flips labels within each seed pair and sits near 50%. Inside drops the square's outer ring of patches. Outside keeps a two-patch gap from the square.</p>
+        <p class="small">Concentration is d′ inside divided by d′ outside, with d′ = 2 · probit(accuracy). That conversion assumes the probe's scores for the two prompts are normal with equal variance. Cells where either region is under 57% are hatched, because that's too close to chance for a ratio.</p>
+      </div>
+    </details>
+    <details>
+      <summary>Caveats</summary>
+      <div>
+        <p class="small">Decodable isn't the same as used. A probe shows the information is there, not that FLUX relies on it.</p>
+        <p class="small">The blocks and steps singled out in the text were picked after looking at the maps. There's no bootstrap over seeds yet, so the differences between comparisons have no confidence intervals.</p>
+        <p class="small">The half-circle test has no positive control yet, and it can't tell "no completion" from "completion under both prompts".</p>
+        <p class="small">Pinning narrows the question. FLUX doesn't plan an occlusion here, it reads one. Step 0 sees pure noise, because the pinned picture only comes back after the first step.</p>
+        <p class="small">One model, one resolution, flat shapes. The random projection lowers absolute accuracy a little, but every comparison shares it.</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<footer>
+  <span>© 2026 Playstate UG</span>
+  <nav><a href="https://github.com/playstateprojects/beyond-the-picture-plane">GitHub</a><a href="/impressum">Impressum</a></nav>
+</footer>
+
+</div>
+</body>
+</html>
