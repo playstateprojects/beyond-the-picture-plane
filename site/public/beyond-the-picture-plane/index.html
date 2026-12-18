@@ -35,7 +35,9 @@
     <span class="eyebrow">Independent interpretability research · 2026</span>
     <h1 class="headline">Beyond the picture <span class="mark">plane</span></h1>
     <p class="lead">Do diffusion models dream of occluded limbs? I asked an image model for a circle hidden behind a square, then looked inside it to see whether the circle was there.</p>
-    <p class="small">Tom Cox · Playstate · December 2026 · Work in progress</p>
+    <p class="small">Tom Cox · Playstate<br>
+      AI co-authors · Claude Opus 5.5 and GPT-6.3<br>
+      December 2026 · Work in progress</p>
   </div>
   <figure style="margin:0">
     <img src="img/fal/cover.webp" width="1200" height="900" alt="An illustrated figure in a loose T-shirt, in black and pink. A flat pink square covers the middle of the arm, and the forearm and hand come out the other side.">
@@ -46,7 +48,7 @@
 <section class="grid">
   <div><span class="eyebrow">Question</span><h3>World or picture?</h3><p class="muted">When a model draws an arm passing behind a board, does it hold the hidden elbow somewhere inside, or only the sleeve and the hand?</p></div>
   <div><span class="eyebrow">Method</span><h3>Fix the pixels, change the words</h3><p class="muted">I hold FLUX's picture fixed, change only the prompt, and train probes on its activations to see where the difference sits.</p></div>
-  <div><span class="eyebrow">So far</span><h3>A circle, or just a name?</h3><p class="muted">I found a signal where the hidden circle should be. Then I found almost the same signal when I gave the square a name. No sign yet of the circle's shape.</p></div>
+  <div><span class="eyebrow">So far</span><h3>A circle, or just a name?</h3><p class="muted">I could tell the prompts apart more easily inside the square. Giving the square a name produced almost the same advantage. No sign yet of the circle's shape.</p></div>
 </section>
 
 <section class="chapter prose">
@@ -83,8 +85,8 @@
 <section class="chapter">
   <div class="prose">
     <span class="eyebrow">03 · Free generation</span>
-    <h2>FLUX doesn't hide things</h2>
-    <p>FLUX.1-dev is an open model, so I can record what happens inside it while it draws. The first problem was that it won't hide anything. I asked for a circle "placed entirely behind a green square so that it cannot be seen", and it drew the circle every time. It even added a shadow I'd asked it to leave out.</p>
+    <h2>The circle kept showing up</h2>
+    <p>FLUX.1-dev is an open model, so I can record what happens inside it while it draws. I tried two versions of the hidden-circle prompt. Both times, FLUX drew the circle in plain sight. It even added a shadow I'd asked it to leave out.</p>
   </div>
   <figure>
     <code class="prompt">a yellow circle placed entirely behind a green square so that it cannot be seen, plain white background, flat colours, minimal vector illustration, no shadows</code>
@@ -125,7 +127,7 @@
   <div class="prose">
     <span class="eyebrow">04 · Pinned pictures</span>
     <h2>Taking the brush away</h2>
-    <p>If FLUX won't draw the scene, I can draw it for it. I ran FLUX.1-dev through its inpainting pipeline and, after every denoising step, reset every pixel to a flat picture I had rendered, noised back to the level the next step expects. FLUX never gets to draw anything. It denoises the same picture again and again, under whatever prompt I give it.</p>
+    <p>If FLUX won't draw the scene, I can draw it for it. I ran FLUX.1-dev through its inpainting pipeline and, after every denoising step, replaced the model's output with the latent representation of my own flat picture, with the right amount of noise for the next step. FLUX never gets to draw anything. It denoises the same picture again and again, under whatever prompt I give it.</p>
     <p>That makes for a clean comparison. Each of 200 seeds gets its own picture, and several prompts see exactly the same pixels and the same starting noise. Any difference in the activations comes from the words.</p>
   </div>
   <figure>
@@ -159,15 +161,15 @@
     <span class="eyebrow">06 · Probes</span>
     <h2>Looking for the circle</h2>
     <p>A probe is a small classifier. Here it's logistic regression, trained to tell two prompts apart from the activations of single patches. I train each probe twice, once on patches inside the square and once on patches well outside it, and test it on seeds it hasn't seen.</p>
-    <p>The prompt reaches every patch through attention, so probes tend to work everywhere. What matters is where they work better. If the difference is spread evenly, the words are being passed around the whole image. If it's concentrated behind the square, the circle at least belongs with that region inside FLUX, which is the spatial level. Whether FLUX holds anything behind the square is a further question.</p>
-    <p>The main test compares "a red circle completely hidden behind the square" with "no red circle hidden behind the square". Both mention the circle and both tie it to the square, so the wording alone can't explain a difference that sits inside the square.</p>
+    <p>The prompt can influence every patch. So I asked where the probe had an advantage. Could it tell which prompt I'd used more easily from patches inside the square than from patches outside it?</p>
+    <p>The main test compares "a red circle completely hidden behind the square" with "no red circle hidden behind the square". Both prompts mention the circle and tie it to the square. One says it's there and the other denies it. The probe could pick up on that change in wording alone.</p>
   </div>
   <figure>
     <div class="fig probes" data-probes="exists_behind_circle word_trace_circle"></div>
     <figcaption>Red: the two prompts are easier to tell apart inside the square than outside it. Blue: the reverse. Hover over or tap a cell for the accuracies behind it, or pick another comparison.</figcaption>
   </figure>
   <div class="prose">
-    <p>That looked promising. In the middle blocks, early in denoising, the hidden circle decodes up to 15 points better inside the square than outside. In block d18, a circle that is mentioned but not there at all ("no red circle anywhere in the scene") gets about half that.</p>
+    <p>That looked promising. In block d18 at step 3, the probe got the prompt right 78.5% of the time inside the square and 63.5% outside. That's an advantage of 15.0 percentage points. At the same spot on the second map, mentioning a circle that's absent gave a gap of 6.4 points.</p>
   </div>
 </section>
 
@@ -181,7 +183,7 @@
   <figure>
     <div class="fig probes" data-probes="exists_behind_circle name_trace"></div>
   </figure>
-  <p class="pull">The square's name shows up in the square almost as strongly as a circle hidden behind it.</p>
+  <p class="pull">I got almost the same advantage inside the square just by calling it Otto.</p>
   <figure>
     <table class="numbers">
       <thead><tr><th>Prompt</th><th>Inside</th><th>Outside</th><th>Difference</th></tr></thead>
@@ -195,8 +197,9 @@
   </figure>
   <div class="prose">
     <p>So a signal in the right place doesn't need an object behind the square. A phrase about the square is enough. That's what Otto shows, and it's less than it first seems. It doesn't tell me how much of the hidden-circle signal is the same routing, because two different mechanisms could produce similar accuracies.</p>
-    <p>Raw gaps are a blunt measure anyway. They shrink when a signal is weak overall, and they hit a ceiling when it's strong, because accuracy can't pass 100%. Switch the maps above to Concentration to turn each accuracy into a signal strength (d′) and divide inside by outside. On that measure the hidden circle stays ahead of Otto in all 14 cells of d18 and s05 up to step 15 and s18 up to step 10. Averaged over steps 1 to 15 in d18, it's 2.15 for the hidden circle, 1.73 for Otto and 1.35 for a circle that's only mentioned.</p>
-    <p>Treat that as a lead. I picked those blocks and steps after looking at the maps, and neighbouring cells aren't independent. There's no bootstrap over seeds yet, so no confidence interval on the gap between the hidden circle and Otto. And d′ = 2 · probit(accuracy) assumes the probe's scores for the two prompts are normally distributed with equal spread. Even if the lead holds, it would place the fact that something is behind the square, not its shape.</p>
+    <p>Raw gaps are a blunt measure anyway. They shrink when a signal is weak overall, and they hit a ceiling when it's strong, because accuracy can't pass 100%. Switch the maps above to Concentration to turn each accuracy into a signal strength (d′) and divide inside by outside. The hidden-circle ratio is higher than Otto's in 28 of the 31 cells where both comparisons meet the 57% accuracy cutoff in both regions. The other five cells are too close to chance on at least one map.</p>
+    <p>The mean ratio over the first five recorded steps in d18 is 2.15 for the hidden circle, 1.73 for Otto and 1.35 for a circle that's only mentioned.</p>
+    <p>Treat that as a lead. The maps reuse the same seeds, so those 31 cells aren't independent tests. I chose to highlight d18 and those steps after looking at the results. There's no bootstrap over seeds yet, so no confidence interval on the gap between the hidden circle and Otto. Even if the gap holds up, the two tests ask different questions. One changes whether a circle is there. The other adds a name to a plain square. I'd need a closer match to isolate what "behind" contributes.</p>
   </div>
 </section>
 
@@ -209,15 +212,16 @@
   </div>
   <figure>
     <div class="fig seeds" data-seeds="half"></div>
-    <figcaption>The hidden-half patches against the flank, the square's patches the circle wouldn't touch. Before training, the two are matched on distance from the visible half and from the square's edge, so position alone can't separate them.</figcaption>
+    <figcaption>The hidden-half patches against the flank, the square's patches the circle wouldn't touch. Before training, the two are matched on distance from the visible half and from the square's edge, which reduces the effect of position. Patches near the middle of the disc still have more of its visible half nearby than patches at the ends.</figcaption>
   </figure>
   <figure>
     <div class="fig probes" data-probes="completion wording_control"></div>
   </figure>
   <div class="prose">
-    <p>They don't. The completion map is as pale as the control beside it, which swaps "semicircle" for "half-disc" and puts nothing behind the square in either prompt. Whatever FLUX does with "half hidden", it doesn't show up as a difference where the hidden half would be.</p>
+    <p>There was a small advantage, but I saw it in the control too. In d18 at step 3, the probe did 2.7 percentage points better over the missing half than on the flank. Changing "semicircle" to "half-disc" gave it an advantage of 2.8 percentage points there, even though neither prompt put anything behind the square.</p>
+    <p>Across all 36 block and step combinations, the mean advantage was 0.53 percentage points for the completion test and 0.42 for the wording control. I can't tell from those averages whether the small difference would hold up on new seeds.</p>
     <p>That doesn't mean FLUX leaves the circle unfinished. Half a disc pressed against the edge of a square might be enough for FLUX to complete the circle whatever the prompt says. Then both prompts would hold the whole circle, and a probe trained to tell them apart would find nothing behind the square. This test can't rule that out.</p>
-    <p>It also lacks a positive control. I haven't yet shown that the same analysis finds a geometric signal that's known to be there, so a blank map is weak evidence. Both gaps point the same way. The next test has to look for the circle itself, not for a difference between two prompts.</p>
+    <p>It also lacks a positive control. I haven't yet shown that the same analysis finds a geometric signal that's known to be there, so the probe may simply be missing it.</p>
   </div>
 </section>
 
@@ -227,9 +231,9 @@
     <h2>Where I've got to</h2>
   </div>
   <div class="grid" style="margin-top:24px">
-    <div><span class="eyebrow">01</span><h3>Location without an object</h3><p class="muted">Naming the square gives almost the same localised signal as hiding a circle behind it. A signal in the right place isn't, on its own, evidence of an object there.</p></div>
-    <div><span class="eyebrow">02</span><h3>A lead on "something behind"</h3><p class="muted">On the concentration measure, the hidden circle stays a little ahead of Otto in d18 and the early single-stream blocks. It's exploratory, with no seed bootstrap yet.</p></div>
-    <div><span class="eyebrow">03</span><h3>No geometry yet</h3><p class="muted">Nothing shows where the hidden half of a circle should be. That could mean no completion, or completion under both prompts.</p></div>
+    <div><span class="eyebrow">01</span><h3>Location without an object</h3><p class="muted">Naming the square gives the probe almost the same advantage inside the square. A signal in the right place isn't, on its own, evidence of an object there.</p></div>
+    <div><span class="eyebrow">02</span><h3>A difference to follow up</h3><p class="muted">On the concentration measure, the hidden circle stays a little ahead of Otto in d18 and the early single-stream blocks. It's exploratory, with no seed bootstrap yet.</p></div>
+    <div><span class="eyebrow">03</span><h3>No geometry yet</h3><p class="muted">The probe's small advantage over the missing half also shows up in the wording control. FLUX could still be completing the circle under both prompts.</p></div>
   </div>
   <div class="stats">
     <div><span class="big-number">200</span><p>seeds, each with its own pinned picture</p></div>
@@ -251,7 +255,7 @@
   <div class="prose">
     <p>Squares and circles are a long way from arms and boards, but they're the cleanest place to start. Each of the next experiments asks a harder question than the last:</p>
     <ol>
-      <li><strong>Does a hidden circle look like a visible one?</strong> Train a probe on visible circles, where the shape is known, and look for the same pattern behind the square. This is also the positive control the half-circle test is missing.</li>
+      <li><strong>Does a hidden circle look like a visible one?</strong> Train a probe on visible circles. First check that it locates the far half of a fully visible circle on fresh images, using the same patches and flank comparison. Then freeze the probe and test both prompts with that half covered.</li>
       <li><strong>Does the hidden shape follow the visible geometry?</strong> Change the radius, position and curvature of the visible half, and check that whatever the probe finds behind the square moves with it.</li>
       <li><strong>Does FLUX use it?</strong> Change the activations along those directions and measure what changes in the image.</li>
     </ol>
@@ -272,7 +276,7 @@
         <p class="small">Recorded: the image-patch outputs of double-stream blocks 2, 9 and 18 and single-stream blocks 5, 18 and 37, at steps 1, 3, 6, 10, 15 and 22. A fixed random projection takes each patch from 3,072 to 512 numbers to save space.</p>
         <p class="small">Prompts come in three wordings per condition, with colours and backgrounds varied per seed. All conditions of a seed share those choices and the same noise.</p>
         <p class="small">Probes: standardised logistic regression on 32 patches per region per run, five-fold cross-validation grouped by seed, 400 runs per comparison. The shuffled control flips labels within each seed pair and sits near 50%. Inside drops the square's outer ring of patches. Outside keeps a two-patch gap from the square.</p>
-        <p class="small">Concentration is d′ inside divided by d′ outside, with d′ = 2 · probit(accuracy). That conversion assumes the probe's scores for the two prompts are normal with equal variance. Cells where either region is under 57% are hatched, because that's too close to chance for a ratio.</p>
+        <p class="small">Concentration is d′ inside divided by d′ outside, with d′ = 2 · probit(accuracy). I use this as a descriptive scale. Interpreting it as the separation of two normal score distributions assumes equal variance, balanced classes and a decision threshold halfway between their means. Cells where either region is under 57% are hatched, because that's too close to chance for a ratio.</p>
       </div>
     </details>
     <details>
